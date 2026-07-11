@@ -1034,6 +1034,68 @@ const oneLight = {
   },
 } as const satisfies Theme;
 
+// ── WindTerm Dark ───────────────────────────────────────────────────────────
+// Inspired by WindTerm's default dark theme: neutral dark-gray backgrounds,
+// muted but clear ANSI colors, and professional IDE-like aesthetics.
+// Carefully tuned for long sessions: medium-luminance text (#cccccc),
+// non-pure-black backgrounds (#1e1e1e), and ANSI green (#5fc26a) chosen to
+// work as both foreground and `ls --color` other-writable background.
+const windTermDark = {
+  id: "cyber-neon",
+  name: "WindTerm Dark",
+  label: "WindTerm",
+  swatch: "#1e1e1e",
+  colors: {
+    bg: "#1e1e1e",
+    bgPanel: "#252526",
+    bgTerminal: "#000000",
+    bgHover: "#2a2d2e",
+    bgInput: "#3c3c3c",
+    bgSectionHeader: "#2d2d2d",
+    border: "#3c3c3c",
+    text: "#cccccc",
+    textMuted: "#858585",
+    textDimmed: "#6a6a6a",
+    primary: "#0e639c",
+    primaryHover: "#1177bb",
+    onPrimary: "#ffffff",
+    focusRing: "#0e639c",
+    danger: "#e05555",
+    dangerHover: "#c64545",
+    success: "#5fc26a",
+    warning: "#d9a441",
+    link: "#5599d5",
+    shadow: "rgb(0 0 0 / 0.5)",
+    scrollThumb: "#4e4e4e",
+    accent: "#5599d5",
+    terminal: {
+      background: "#000000",
+      foreground: "#cccccc",
+      cursor: "#ffffff",
+      selectionBackground: "#264f78",
+      lineHighlight: "#1a1a1a",
+      findMatchBackground: "rgba(217, 164, 65, 0.25)",
+      findMatchBorder: "#d9a441",
+      black: "#000000",
+      red: "#e22b2b",
+      green: "#00d900",
+      yellow: "#d9d900",
+      blue: "#0064d9",
+      magenta: "#d900d9",
+      cyan: "#00d9d9",
+      white: "#cccccc",
+      brightBlack: "#666666",
+      brightRed: "#ff8080",
+      brightGreen: "#00ff00",
+      brightYellow: "#ffff00",
+      brightBlue: "#4a8ee8",
+      brightMagenta: "#ff80ff",
+      brightCyan: "#4dffff",
+      brightWhite: "#ffffff",
+    },
+  },
+} as const satisfies Theme;
+
 // ── Exports ────────────────────────────────────────────────────────────────
 
 export const themeList = [
@@ -1054,6 +1116,7 @@ export const themeList = [
   rosePineDawn,
   nordLight,
   oneLight,
+  windTermDark,
 ] as const satisfies readonly Theme[];
 
 export type ThemeId = (typeof themeList)[number]["id"];
