@@ -1488,7 +1488,7 @@
     "keepAliveInterval": "Keep-Alive 间隔 (秒)",
     "keepAliveIntervalDesc": "每隔 X 秒发送 SSH keep-alive 数据包。设置为 0 以禁用。",
     "keepAliveString": "Keep-Alive 字符串",
-    "keepAliveStringDesc": "在每个 keep-alive 间隔向 SSH shell 发送自定义字符串以防止空闲断开（类似 XShell 防闲置功能）。留空则仅使用协议级 keep-alive。",
+    "keepAliveStringDesc": "在空闲时向 SSH shell 发送自定义字符串以防止空闲断开（类似 XShell 防闲置功能）。留空则仅使用协议级 keep-alive。支持转义序列：\\n (换行)、\\r (回车)、\\t (制表符)、\\xNN (十六进制)。",
     "keepAliveStringPlaceholder": "例如 \\n",
     "keyFileLoaded": "密钥文件已加载",
     "keyManagement": "密钥",

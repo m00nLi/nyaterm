@@ -577,13 +577,14 @@ pub(super) async fn ssh_io_loop(
 
     // Keep-alive string: periodically send a custom string to the shell to
     // prevent idle-timeout disconnects (similar to XShell's anti-idle feature).
+    // The string is only sent when the terminal is idle (no user input).
     let keep_alive_string: Option<Vec<u8>> = {
         let settings = crate::config::load_app_settings(&app).ok();
         settings
             .as_ref()
             .and_then(|s| s.terminal.keep_alive_string.as_ref())
             .filter(|s| !s.is_empty())
-            .map(|s| s.as_bytes().to_vec())
+            .map(|s| unescape_keepalive_string(s))
     };
     let keep_alive_interval_secs: u64 = {
         let settings = crate::config::load_app_settings(&app).ok();
@@ -620,6 +621,14 @@ pub(super) async fn ssh_io_loop(
                             recorder.write_input(&session_id, &data);
                         }
                         let _ = channel.data(&data[..]).await;
+                        // Reset keep-alive timer on user activity so the
+                        // keep-alive string is only sent during idle periods.
+                        if keep_alive_enabled {
+                            keep_alive_timer.as_mut().reset(
+                                tokio::time::Instant::now()
+                                    + std::time::Duration::from_secs(keep_alive_interval_secs),
+                            );
+                        }
                     }
                     Some(SessionCommand::Resize { cols, rows }) => {
                         let _ = channel.window_change(cols, rows, 0, 0).await;
@@ -1177,4 +1186,42 @@ mod tests {
         assert!(post_login_deadline.is_some());
         post_login_deadline.as_mut().unwrap().as_mut().await;
     }
+}
+
+/// Parse escape sequences in a user-supplied string.
+///
+/// Supports: `\n` → LF, `\r` → CR, `\t` → TAB, `\\` → backslash,
+/// `\0` → NUL, `\xNN` → hex byte.
+/// Any unknown escape (e.g. `\z`) is kept as-is (literal `\z`).
+fn unescape_keepalive_string(s: &str) -> Vec<u8> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'n' => { out.push(b'\n'); i += 2; }
+                b'r' => { out.push(b'\r'); i += 2; }
+                b't' => { out.push(b'\t'); i += 2; }
+                b'\\' => { out.push(b'\\'); i += 2; }
+                b'0' => { out.push(0x00); i += 2; }
+                b'x' if i + 3 < bytes.len() => {
+                    if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
+                        if let Ok(byte_val) = u8::from_str_radix(hex_str, 16) {
+                            out.push(byte_val);
+                            i += 4;
+                            continue;
+                        }
+                    }
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+                _ => { out.push(bytes[i]); i += 1; }
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    out
 }

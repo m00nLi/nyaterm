@@ -1488,7 +1488,7 @@
     "keepAliveInterval": "Keep-Alive Interval (seconds)",
     "keepAliveIntervalDesc": "Send SSH keep-alive packets every X seconds. 0 to disable.",
     "keepAliveString": "Keep-Alive String",
-    "keepAliveStringDesc": "Send a custom string to the SSH shell at each keep-alive interval to prevent idle disconnects (like XShell anti-idle). Leave empty to use protocol-level keep-alive only.",
+    "keepAliveStringDesc": "Send a custom string to the SSH shell during idle periods to prevent idle disconnects (like XShell anti-idle). Leave empty to use protocol-level keep-alive only. Supports escape sequences: \\n (LF), \\r (CR), \\t (TAB), \\xNN (hex).",
     "keepAliveStringPlaceholder": "e.g. \\n",
     "keyFileLoaded": "Key file loaded",
     "keyManagement": "Keys",
