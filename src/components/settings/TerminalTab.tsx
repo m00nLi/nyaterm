@@ -138,6 +138,23 @@ export function TerminalTab() {
         />
 
         <SettingInput
+          label={t("settings.keepAliveString")}
+          desc={t("settings.keepAliveStringDesc")}
+          className="h-8 font-mono text-sm"
+          controlClassName="max-w-sm"
+          value={appSettings.terminal.keep_alive_string ?? ""}
+          placeholder={t("settings.keepAliveStringPlaceholder")}
+          onChange={(event) =>
+            updateAppSettings({
+              terminal: {
+                ...appSettings.terminal,
+                keep_alive_string: event.target.value || null,
+              },
+            })
+          }
+        />
+
+        <SettingInput
           label={t("settings.x11Display")}
           desc={t("settings.x11DisplayDesc")}
           className="h-8 font-mono text-sm"
