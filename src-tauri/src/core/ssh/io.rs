@@ -610,6 +610,29 @@ pub(super) async fn ssh_io_loop(
     let inject_deadline = tokio::time::sleep(std::time::Duration::from_secs(INJECT_TIMEOUT_SECS));
     tokio::pin!(inject_deadline);
 
+    // Keep-alive string: periodically send a custom string to the shell to
+    // prevent idle-timeout disconnects (similar to XShell's anti-idle feature).
+    let keep_alive_string: Option<Vec<u8>> = {
+        let settings = crate::config::load_app_settings(&app).ok();
+        settings
+            .as_ref()
+            .and_then(|s| s.terminal.keep_alive_string.as_ref())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.as_bytes().to_vec())
+    };
+    let keep_alive_interval_secs: u64 = {
+        let settings = crate::config::load_app_settings(&app).ok();
+        settings
+            .as_ref()
+            .map(|s| s.terminal.keep_alive_interval as u64)
+            .unwrap_or(0)
+    };
+    let keep_alive_enabled = keep_alive_string.is_some() && keep_alive_interval_secs > 0;
+    let keep_alive_timer = tokio::time::sleep(
+        std::time::Duration::from_secs(if keep_alive_enabled { keep_alive_interval_secs } else { u64::MAX }),
+    );
+    tokio::pin!(keep_alive_timer);
+
     let close_reason = loop {
         tokio::select! {
             biased;
@@ -919,6 +942,21 @@ pub(super) async fn ssh_io_loop(
                         "Sent SSH startup command"
                     );
                 }
+            }
+            _ = &mut keep_alive_timer, if keep_alive_enabled => {
+                if zmodem_transfer.is_none() {
+                    if let Some(ref data) = keep_alive_string {
+                        let _ = channel.data(&data[..]).await;
+                        tracing::trace!(
+                            session_id = %session_id,
+                            "Sent keep-alive string to SSH shell"
+                        );
+                    }
+                }
+                keep_alive_timer.as_mut().reset(
+                    tokio::time::Instant::now()
+                        + std::time::Duration::from_secs(keep_alive_interval_secs),
+                );
             }
         }
     };

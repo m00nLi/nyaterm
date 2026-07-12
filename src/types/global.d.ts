@@ -805,6 +805,7 @@ export type KeywordHighlightBuiltinRuleSettings = Record<string, boolean>;
 export interface TerminalSettings {
   scrollback_lines: number;
   keep_alive_interval: number;
+  keep_alive_string: string | null;
   font_size_delta: number;
   x11_display?: string;
   hardware_acceleration: boolean;
