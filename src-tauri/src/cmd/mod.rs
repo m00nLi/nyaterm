@@ -19,3 +19,4 @@ pub mod stats;
 pub mod translate;
 pub mod tunnel;
 pub mod watcher;
+pub mod zellij;

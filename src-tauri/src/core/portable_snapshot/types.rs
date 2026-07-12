@@ -135,6 +135,7 @@ pub struct PortableUiSettings {
     pub process_manager_interval: u32,
     #[serde(default)]
     pub show_docker_manager: bool,
+    pub show_zellij_manager: bool,
     #[serde(default = "default_portable_docker_manager_interval")]
     pub docker_manager_interval: u32,
     pub saved_connections_sort_mode: String,
@@ -195,6 +196,7 @@ impl PortableAppSettings {
                 show_process_manager: settings.ui.show_process_manager,
                 process_manager_interval: settings.ui.process_manager_interval,
                 show_docker_manager: settings.ui.show_docker_manager,
+                show_zellij_manager: settings.ui.show_zellij_manager,
                 docker_manager_interval: settings.ui.docker_manager_interval,
                 saved_connections_sort_mode: settings.ui.saved_connections_sort_mode.clone(),
                 activity_bar_layout: settings.ui.activity_bar_layout.clone(),
@@ -227,6 +229,7 @@ impl PortableAppSettings {
         current.ui.show_process_manager = self.ui.show_process_manager;
         current.ui.process_manager_interval = self.ui.process_manager_interval;
         current.ui.show_docker_manager = self.ui.show_docker_manager;
+        current.ui.show_zellij_manager = self.ui.show_zellij_manager;
         current.ui.docker_manager_interval = self.ui.docker_manager_interval;
         current.ui.saved_connections_sort_mode = self.ui.saved_connections_sort_mode;
         current.ui.activity_bar_layout = self.ui.activity_bar_layout;

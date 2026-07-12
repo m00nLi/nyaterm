@@ -324,6 +324,31 @@ pub fn load_app_settings(app: &AppHandle) -> AppResult<AppSettings> {
             }
             migrated = true;
         }
+        {
+            let all_ids_zellij: Vec<&str> = settings
+                .ui
+                .activity_bar_layout
+                .left_top
+                .iter()
+                .chain(&settings.ui.activity_bar_layout.left_bottom)
+                .chain(&settings.ui.activity_bar_layout.right_top)
+                .chain(&settings.ui.activity_bar_layout.right_bottom)
+                .map(|s| s.as_str())
+                .collect();
+            if !all_ids_zellij.contains(&"zellijManager") {
+                let right_top = &mut settings.ui.activity_bar_layout.right_top;
+                if let Some(docker_index) = right_top.iter().position(|id| id == "dockerManager") {
+                    right_top.insert(docker_index + 1, "zellijManager".to_string());
+                } else if let Some(process_index) =
+                    right_top.iter().position(|id| id == "processManager")
+                {
+                    right_top.insert(process_index + 1, "zellijManager".to_string());
+                } else {
+                    right_top.push("zellijManager".to_string());
+                }
+                migrated = true;
+            }
+        }
     }
 
     for tab in &mut settings.ui.open_tabs {

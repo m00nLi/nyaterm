@@ -66,6 +66,7 @@ mod tests {
                 show_process_manager: false,
                 process_manager_interval: 5,
                 show_docker_manager: false,
+                show_zellij_manager: false,
                 docker_manager_interval: 10,
                 saved_connections_sort_mode: "default".to_string(),
                 activity_bar_layout: ActivityBarLayout::default(),

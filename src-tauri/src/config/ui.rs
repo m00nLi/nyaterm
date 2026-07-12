@@ -197,6 +197,7 @@ fn default_right_top() -> Vec<String> {
         "gpuMonitor".to_string(),
         "processManager".to_string(),
         "dockerManager".to_string(),
+        "zellijManager".to_string(),
     ]
 }
 
@@ -260,6 +261,10 @@ pub struct UiConfig {
     pub process_manager_interval: u32,
     #[serde(default = "default_false")]
     pub show_docker_manager: bool,
+    #[serde(default = "default_false")]
+    pub show_zellij_manager: bool,
+    #[serde(default = "default_zellij_manager_interval")]
+    pub zellij_manager_interval: u32,
     #[serde(default = "default_docker_manager_interval")]
     pub docker_manager_interval: u32,
     #[serde(default = "default_sort_mode")]
@@ -330,6 +335,10 @@ fn default_docker_manager_interval() -> u32 {
     10
 }
 
+fn default_zellij_manager_interval() -> u32 {
+    10
+}
+
 fn default_transfer_height() -> f64 {
     180.0
 }
@@ -374,6 +383,8 @@ impl Default for UiConfig {
             process_manager_interval: default_process_manager_interval(),
             show_docker_manager: false,
             docker_manager_interval: default_docker_manager_interval(),
+            show_zellij_manager: false,
+            zellij_manager_interval: default_zellij_manager_interval(),
             saved_connections_sort_mode: default_sort_mode(),
             recent_connection_ids: vec![],
             transfer_height: default_transfer_height(),

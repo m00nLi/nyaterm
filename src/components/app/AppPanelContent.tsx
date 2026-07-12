@@ -4,6 +4,7 @@ import ActiveSessions from "@/components/panel/ActiveSessions";
 import AIAssistantPanel from "@/components/panel/ai/AIAssistantPanel";
 import CommandHistory from "@/components/panel/CommandHistory";
 import DockerManager from "@/components/panel/DockerManager";
+import ZellijManager from "@/components/panel/ZellijManager";
 import FileExplorer from "@/components/panel/file-explorer";
 import FileTransfer from "@/components/panel/file-explorer/FileTransfer";
 import GpuMonitor from "@/components/panel/GpuMonitor";
@@ -130,6 +131,8 @@ export default function AppPanelContent({
         return <GpuMonitor activeSessionId={activeSshSessionId} />;
       case "processManager":
         return <ProcessManager activeSessionId={activeSshSessionId} />;
+      case "zellijManager":
+        return <ZellijManager activeSessionId={activeSshSessionId} />;
       case "dockerManager":
         return <DockerManager activeSessionId={activeSshSessionId} />;
       case "aiAssistant":

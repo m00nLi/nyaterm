@@ -341,6 +341,29 @@ export function TerminalTab() {
             onChange={(v) => updateUi({ docker_manager_interval: v || 10 })}
           />
         )}
+
+        <SettingRow
+          label={t("settings.showZellijManager")}
+          desc={t("settings.showZellijManagerDesc")}
+        >
+          <SettingSwitch
+            checked={appSettings.ui.show_zellij_manager ?? false}
+            onChange={(v) => updateUi({ show_zellij_manager: v })}
+          />
+        </SettingRow>
+
+        {(appSettings.ui.show_zellij_manager ?? false) && (
+          <SettingNumberInput
+            label={t("settings.zellijManagerInterval")}
+            desc={t("settings.zellijManagerIntervalDesc")}
+            min={3}
+            max={120}
+            step={1}
+            value={appSettings.ui.zellij_manager_interval ?? 10}
+            controlClassName="max-w-sm"
+            onChange={(v) => updateUi({ zellij_manager_interval: v || 10 })}
+          />
+        )}
       </SettingSection>
 
       <SettingSection contentClassName="space-y-4">

@@ -416,7 +416,9 @@ export interface UiConfig {
   show_process_manager: boolean;
   process_manager_interval: number;
   show_docker_manager: boolean;
+  show_zellij_manager: boolean;
   docker_manager_interval: number;
+  zellij_manager_interval: number;
   saved_connections_sort_mode?: string;
   recent_connection_ids: string[];
   transfer_height: number;
@@ -1243,4 +1245,19 @@ export interface CloudSyncHistoryEntry {
   revision?: string | null;
   duration_ms?: number | null;
   message: string;
+}
+
+// ── Zellij ───────────────────────────────────────────────────────────────────
+
+export interface ZellijSession {
+  name: string;
+  created: string;
+  status: string;
+  running: boolean;
+}
+
+export interface ZellijOverview {
+  available: boolean;
+  version: string;
+  sessions: ZellijSession[];
 }

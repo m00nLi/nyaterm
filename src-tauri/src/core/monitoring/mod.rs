@@ -4,3 +4,4 @@ pub mod docker;
 pub mod gpu;
 pub mod process;
 pub mod stats;
+pub mod zellij;

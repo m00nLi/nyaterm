@@ -939,7 +939,8 @@
     "resourceMonitorNoSession": "连接 SSH 会话以查看资源使用情况",
     "savedConnections": "已保存的连接",
     "serialSend": "命令发送",
-    "syncBackupHistory": "云同步"
+    "syncBackupHistory": "云同步",
+    "zellijManager": "Zellij"
   },
   "passwordManager": {
     "add": "添加密码",
@@ -1713,6 +1714,8 @@
     "showTimestampsDesc": "在终端侧边栏显示每行输出的时间。",
     "showWorkspacePadding": "显示空白",
     "showWorkspacePaddingDesc": "在终端内容左侧增加一点空白区域。",
+    "showZellijManager": "显示 Zellij 管理器",
+    "showZellijManagerDesc": "在右侧栏显示 Zellij 会话管理面板。",
     "sshChannelWindowSize": "SSH 通道窗口大小 (MB)",
     "sshChannelWindowSizeDesc": "控制远端在等待流控回复前可以发送的数据量。较大的值在高延迟链路上吞吐更高；较小的值对轻量 SSH 服务器（如 dropbear）兼容性更好。默认：4。",
     "startupBehavior": "启动行为",
@@ -1816,7 +1819,9 @@
     "wordSeparatorsDesc": "双击选中文本时断开单词的字符。",
     "x11Display": "本地 X11 DISPLAY",
     "x11DisplayDesc": "需要本机已安装并启动 X server。Windows 可使用 VcXsrv/Xming，macOS 可使用 XQuartz，Linux 通常使用 Xorg/Xwayland。",
-    "x11DisplayPlaceholder": "Windows: localhost:0 / Linux/macOS: :0"
+    "x11DisplayPlaceholder": "Windows: localhost:0 / Linux/macOS: :0",
+    "zellijManagerInterval": "Zellij 管理器刷新间隔（秒）",
+    "zellijManagerIntervalDesc": "刷新 Zellij 会话数据的频率。"
   },
   "sshAuth": {
     "addKey": "添加 SSH 密钥",
@@ -2090,6 +2095,25 @@
     "retry": "重试",
     "updateFailed": "更新失败",
     "updateNow": "立即更新"
+  },
+  "zellijManager": {
+    "attach": "连接",
+    "attachHint": "在终端中连接到此会话",
+    "commandSent": "命令已发送到终端",
+    "created": "创建于 {{time}}",
+    "delete": "删除会话",
+    "exited": "已退出",
+    "fetchError": "获取 Zellij 会话失败",
+    "kill": "杀死会话",
+    "newSession": "新建会话",
+    "newSessionPlaceholder": "会话名称（可选）",
+    "noSession": "连接 SSH 会话以查看 Zellij 会话",
+    "noSessions": "暂无会话",
+    "notInstalled": "远程主机未安装 Zellij",
+    "running": "运行中",
+    "sessionDeleted": "会话「{{name}}」已删除",
+    "sessionKilled": "会话「{{name}}」已杀死",
+    "title": "Zellij 会话"
   },
   "zmodem": {
     "cancelled": "ZMODEM 传输已取消",

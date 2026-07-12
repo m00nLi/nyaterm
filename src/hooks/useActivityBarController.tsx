@@ -18,6 +18,7 @@ import {
 } from "react-icons/md";
 import { PiRecordFill } from "react-icons/pi";
 import { SiDocker, SiNvidia } from "react-icons/si";
+import { TerminalSquare } from "lucide-react";
 import type { ActivityBarItem } from "@/components/layout/ActivityBar";
 import {
   buildMultiPanelToggleUpdate,
@@ -131,6 +132,10 @@ function normalizeActivityBarState(uiConfig: UiConfig): Partial<UiConfig> | null
     layout.right_top = insertAfter(layout.right_top, "processManager", "dockerManager");
     seen.add("dockerManager");
   }
+  if (!seen.has("zellijManager")) {
+    layout.right_top = insertAfter(layout.right_top, "dockerManager", "zellijManager");
+    seen.add("zellijManager");
+  }
 
   const leftPanelIds = new Set(
     [...layout.left_top, ...layout.left_bottom].filter((id) => isActivityItemVisible(id, uiConfig)),
@@ -220,6 +225,7 @@ export function useActivityBarController({
       gpuMonitor: { icon: <SiNvidia />, tooltip: t("panel.gpuMonitor") },
       processManager: { icon: <MdListAlt />, tooltip: t("panel.processManager") },
       dockerManager: { icon: <SiDocker />, tooltip: t("panel.dockerManager") },
+      zellijManager: { icon: <TerminalSquare />, tooltip: t("panel.zellijManager") },
       quickCmdBar: { icon: <MdBolt />, tooltip: t("panel.quickCommands") },
       serialSend: { icon: <MdSend />, tooltip: t("panel.serialSend", "Command Send") },
       recording: {

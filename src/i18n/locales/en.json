@@ -939,7 +939,8 @@
     "resourceMonitorNoSession": "Connect via SSH to view resources",
     "savedConnections": "Connections",
     "serialSend": "Command Send",
-    "syncBackupHistory": "Cloud Sync"
+    "syncBackupHistory": "Cloud Sync",
+    "zellijManager": "Zellij"
   },
   "passwordManager": {
     "add": "Add Password",
@@ -1713,6 +1714,8 @@
     "showTimestampsDesc": "Show output time in the terminal gutter.",
     "showWorkspacePadding": "Show Padding",
     "showWorkspacePaddingDesc": "Add a little blank space on the left side of terminal content.",
+    "showZellijManager": "Show Zellij Manager",
+    "showZellijManagerDesc": "Display the Zellij session manager panel in the right sidebar.",
     "sshChannelWindowSize": "SSH Channel Window Size (MB)",
     "sshChannelWindowSizeDesc": "Controls how much data the remote can send before waiting for a flow-control reply. Larger values improve throughput on high-latency links; smaller values improve compatibility with lightweight SSH servers (e.g. dropbear). Default: 4.",
     "startupBehavior": "Startup",
@@ -1816,7 +1819,9 @@
     "wordSeparatorsDesc": "Characters that split words on double-click.",
     "x11Display": "Local X11 DISPLAY",
     "x11DisplayDesc": "Requires a local X server. Windows can use VcXsrv/Xming, macOS can use XQuartz, and Linux usually uses Xorg/Xwayland.",
-    "x11DisplayPlaceholder": "Windows: localhost:0 / Linux/macOS: :0"
+    "x11DisplayPlaceholder": "Windows: localhost:0 / Linux/macOS: :0",
+    "zellijManagerInterval": "Zellij Manager Refresh Interval (seconds)",
+    "zellijManagerIntervalDesc": "How often to refresh Zellij session data."
   },
   "sshAuth": {
     "addKey": "Add SSH key",
@@ -2090,6 +2095,25 @@
     "retry": "Retry",
     "updateFailed": "Update failed",
     "updateNow": "Update Now"
+  },
+  "zellijManager": {
+    "attach": "Attach",
+    "attachHint": "Attach to this session in terminal",
+    "commandSent": "Command sent to terminal",
+    "created": "Created {{time}}",
+    "delete": "Delete Session",
+    "exited": "Exited",
+    "fetchError": "Failed to fetch Zellij sessions",
+    "kill": "Kill Session",
+    "newSession": "New Session",
+    "newSessionPlaceholder": "Session name (optional)",
+    "noSession": "Connect via SSH to view Zellij sessions",
+    "noSessions": "No sessions",
+    "notInstalled": "Zellij is not installed on the remote host",
+    "running": "Running",
+    "sessionDeleted": "Session \"{{name}}\" deleted",
+    "sessionKilled": "Session \"{{name}}\" killed",
+    "title": "Zellij Sessions"
   },
   "zmodem": {
     "cancelled": "ZMODEM transfer cancelled",

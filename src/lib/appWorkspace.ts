@@ -12,6 +12,7 @@ const MONITOR_PANEL_VISIBILITY: Record<string, (ui: UiConfig) => boolean> = {
   gpuMonitor: (ui) => ui.show_gpu_monitor ?? false,
   processManager: (ui) => ui.show_process_manager ?? false,
   dockerManager: (ui) => ui.show_docker_manager ?? false,
+  zellijManager: (ui) => ui.show_zellij_manager ?? false,
 };
 
 export type TrayAction =
