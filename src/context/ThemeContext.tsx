@@ -7,7 +7,17 @@ import {
   useMemo,
   useState,
 } from "react";
-import { DEFAULT_THEME_ID, type Theme, type ThemeColors, themeList, themes } from "@/lib/themes";
+import {
+  DEFAULT_THEME_ID,
+  type Theme,
+  type ThemeColors,
+  getThemeById,
+  getAllThemes,
+  setCustomThemes,
+  themeList,
+  themes,
+} from "@/lib/themes";
+import { invoke } from "@/lib/invoke";
 import { useApp } from "./AppContext";
 
 interface ThemeContextType {
@@ -17,7 +27,8 @@ interface ThemeContextType {
   terminalTheme: Theme;
   terminalThemeName: string | null;
   setTerminalTheme: (id: string | null) => void;
-  themeNames: typeof themeList;
+  themeNames: readonly Theme[];
+  reloadThemes: () => Promise<void>;
 }
 
 /**
@@ -71,11 +82,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const initialTerminalId = appSettings.appearance.terminal_theme || null;
   const [terminalThemeName, setTerminalThemeName] = useState<string | null>(initialTerminalId);
 
-  const current = themes[themeName] || themes[DEFAULT_THEME_ID];
+  const current = getThemeById(themeName) ?? themes[DEFAULT_THEME_ID] ?? themeList[0];
 
   const resolvedTerminalTheme = useMemo(() => {
-    if (terminalThemeName && themes[terminalThemeName]) {
-      return themes[terminalThemeName];
+    if (terminalThemeName && getThemeById(terminalThemeName)) {
+      return getThemeById(terminalThemeName)!;
     }
     return current;
   }, [terminalThemeName, current]);
@@ -95,7 +106,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // Sync UI theme from backend
   useEffect(() => {
     const configTheme = appSettings.appearance.theme;
-    if (configTheme && configTheme !== themeName && themes[configTheme]) {
+    if (configTheme && configTheme !== themeName && getThemeById(configTheme)) {
       setThemeName(configTheme);
     }
   }, [appSettings.appearance.theme, themeName]);
@@ -109,9 +120,27 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [appSettings.appearance.terminal_theme, terminalThemeName]);
 
+  // Load custom themes on mount
+  const reloadThemes = useCallback(async () => {
+    try {
+      const raw = await invoke<unknown[]>("list_custom_themes");
+      const customThemes = (raw as Theme[]).map((t) => ({
+        ...t,
+        id: t.id ?? `custom-${crypto.randomUUID()}`,
+      }));
+      setCustomThemes(customThemes);
+    } catch {
+      // ignore — custom themes are optional
+    }
+  }, []);
+
+  useEffect(() => {
+    reloadThemes();
+  }, [reloadThemes]);
+
   const setTheme = useCallback(
     (id: string) => {
-      if (themes[id]) {
+      if (getThemeById(id)) {
         setThemeName(id);
         updateAppSettings({ appearance: { ...appSettings.appearance, theme: id } });
       }
@@ -121,7 +150,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setTerminalTheme = useCallback(
     (id: string | null) => {
-      const validId = id && themes[id] ? id : null;
+      const validId = id && getThemeById(id) ? id : null;
       setTerminalThemeName(validId);
       updateAppSettings({
         appearance: { ...appSettings.appearance, terminal_theme: validId },
@@ -138,9 +167,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       terminalTheme: resolvedTerminalTheme,
       terminalThemeName,
       setTerminalTheme,
-      themeNames: themeList,
+      themeNames: getAllThemes(),
+      reloadThemes,
     }),
-    [current, themeName, setTheme, resolvedTerminalTheme, terminalThemeName, setTerminalTheme],
+    [current, themeName, setTheme, resolvedTerminalTheme, terminalThemeName, setTerminalTheme, reloadThemes],
   );
 
   return <ThemeContext.Provider value={contextValue}>{children}</ThemeContext.Provider>;
