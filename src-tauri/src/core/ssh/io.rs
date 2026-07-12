@@ -690,6 +690,15 @@ pub(super) async fn ssh_io_loop(
             msg = channel.wait(), if !output_paused => {
                 match msg {
                     Some(ChannelMsg::Data { ref data }) => {
+                        // Reset keep-alive timer on server output — if the
+                        // server is actively sending data the connection is
+                        // not idle, so no need for an anti-idle string.
+                        if keep_alive_enabled {
+                            keep_alive_timer.as_mut().reset(
+                                tokio::time::Instant::now()
+                                    + std::time::Duration::from_secs(keep_alive_interval_secs),
+                            );
+                        }
                         // ZMODEM: if a transfer is active, route raw bytes to it.
                         if let Some(ref mut transfer) = zmodem_transfer {
                             let direction = transfer.direction();
@@ -794,6 +803,15 @@ pub(super) async fn ssh_io_loop(
                             recorder.write_output(&session_id, &text);
                         }
                         output.push_owned(text);
+                        // Reset keep-alive timer on server output — if the
+                        // server is actively sending data the connection is
+                        // not idle, so no need for an anti-idle string.
+                        if keep_alive_enabled {
+                            keep_alive_timer.as_mut().reset(
+                                tokio::time::Instant::now()
+                                    + std::time::Duration::from_secs(keep_alive_interval_secs),
+                            );
+                        }
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => {
                         remote_exit_status = Some(exit_status);
