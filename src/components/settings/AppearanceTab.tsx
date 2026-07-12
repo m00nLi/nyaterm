@@ -1,7 +1,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MdAdd, MdClose, MdDeleteOutline, MdFolderOpen, MdImage } from "react-icons/md";
+import { MdAdd, MdClose, MdDeleteOutline, MdFolderOpen, MdImage, MdUpload } from "react-icons/md";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -32,7 +32,8 @@ import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
 } from "@/lib/terminalFontSize";
-import { themeList } from "@/lib/themes";
+import { getAllThemes, isCustomTheme, type Theme, type ThemeColors } from "@/lib/themes";
+import { useTheme } from "@/context/ThemeContext";
 import type { AppearanceSettings } from "@/types/global";
 import {
   SettingFieldGrid,
@@ -526,21 +527,99 @@ export function AppearanceTab() {
   const updateAppearance = (patch: Partial<AppearanceSettings>) =>
     updateAppSettings({ appearance: { ...appearance, ...patch } });
 
+  const { reloadThemes } = useTheme();
+  const allThemes = getAllThemes();
+  const currentThemeId = appearance.theme || "github-dark";
+  const currentIsCustom = isCustomTheme(currentThemeId);
+  const [themeError, setThemeError] = useState<string | null>(null);
+
+  const handleImportTheme = useCallback(async () => {
+    setThemeError(null);
+    try {
+      const selected = await openDialog({
+        filters: [{ name: "JSON", extensions: ["json"] }],
+        multiple: false,
+      });
+      if (!selected || Array.isArray(selected)) return;
+      const filePath = selected as string;
+      const content = await invoke<string>("read_text_file", { path: filePath });
+      const parsed = JSON.parse(content) as Partial<Theme>;
+      if (!parsed.colors) {
+        setThemeError(t("settings.themeImportError"));
+        return;
+      }
+      const themeData: Theme = {
+        id: `custom-${crypto.randomUUID()}`,
+        name: parsed.name ?? "Imported Theme",
+        label: parsed.label ?? parsed.name ?? "Custom",
+        swatch: parsed.swatch ?? parsed.colors.bg ?? "#1e1e1e",
+        colors: parsed.colors as ThemeColors,
+      };
+      await invoke<string>("save_custom_theme", { theme: themeData });
+      await reloadThemes();
+      updateAppearance({ theme: themeData.id });
+    } catch (err) {
+      setThemeError(err instanceof Error ? err.message : String(err));
+    }
+  }, [reloadThemes, updateAppearance, t]);
+
+  const handleDeleteTheme = useCallback(async () => {
+    if (!currentIsCustom) return;
+    try {
+      await invoke("delete_custom_theme", { id: currentThemeId });
+      await reloadThemes();
+      updateAppearance({ theme: "github-dark" });
+    } catch (err) {
+      setThemeError(err instanceof Error ? err.message : String(err));
+    }
+  }, [currentIsCustom, currentThemeId, reloadThemes, updateAppearance]);
+
   return (
     <div className="space-y-5">
       <SettingSection contentClassName="space-y-5">
-        <SettingSelect
+        <SettingRow
           label={t("settings.theme")}
           desc={t("settings.themeDesc")}
-          value={appearance.theme || "github-dark"}
-          onValueChange={(v) => updateAppearance({ theme: v })}
         >
-          {themeList.map((tm) => (
-            <SelectItem key={tm.id} value={tm.id}>
-              {tm.name}
-            </SelectItem>
-          ))}
-        </SettingSelect>
+          <div className="flex items-center gap-2">
+            <Select
+              value={currentThemeId}
+              onValueChange={(v) => updateAppearance({ theme: v })}
+            >
+              <SelectTrigger className="w-[180px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {allThemes.map((tm) => (
+                  <SelectItem key={tm.id} value={tm.id}>
+                    {tm.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={handleImportTheme}
+              title={t("settings.importTheme")}
+            >
+              <MdUpload className="h-4 w-4" />
+            </Button>
+            {currentIsCustom && (
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={handleDeleteTheme}
+                title={t("settings.deleteTheme")}
+              >
+                <MdDeleteOutline className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        </SettingRow>
+        {themeError && (
+          <p className="text-xs text-[var(--df-danger)]">{themeError}</p>
+        )}
 
         <SettingSelect
           label={t("settings.terminalTheme")}
@@ -553,7 +632,7 @@ export function AppearanceTab() {
           }
         >
           <SelectItem value="__follow__">{t("settings.followUiTheme")}</SelectItem>
-          {themeList.map((tm) => (
+          {allThemes.map((tm) => (
             <SelectItem key={tm.id} value={tm.id}>
               {tm.name}
             </SelectItem>

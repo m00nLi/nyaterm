@@ -2,6 +2,7 @@ use crate::config;
 use crate::core::CloudSyncManager;
 use crate::error::{AppError, AppResult};
 use crate::observability::{self, StructuredLog, StructuredLogLevel};
+use crate::storage;
 use crate::utils::crypto;
 use crate::utils::fonts::{FontInfo, list_system_font_families, list_system_font_infos};
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,12 @@ pub async fn get_system_font_infos() -> Vec<FontInfo> {
     tauri::async_runtime::spawn_blocking(list_system_font_infos)
         .await
         .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn read_text_file(path: String) -> AppResult<String> {
+    std::fs::read_to_string(&path)
+        .map_err(|e| AppError::Config(format!("Failed to read file {path}: {e}")))
 }
 
 #[tauri::command]
@@ -278,6 +285,62 @@ fn merge_keyword_highlight_rules(
         updated_rules,
         total_rules: existing.len(),
     })
+}
+
+// ── Custom themes ───────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn list_custom_themes() -> AppResult<Vec<serde_json::Value>> {
+    let config: CustomThemesConfig = storage::load_settings_doc(storage::SettingsDocKey::CustomThemes)?;
+    Ok(config.themes)
+}
+
+#[tauri::command]
+pub fn save_custom_theme(theme: serde_json::Value) -> AppResult<String> {
+    let id = theme
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("custom-{}", uuid::Uuid::new_v4()));
+
+    let mut theme = theme;
+    if let Some(obj) = theme.as_object_mut() {
+        obj.insert("id".to_string(), serde_json::Value::String(id.clone()));
+    }
+
+    storage::update_settings_doc::<CustomThemesConfig, (), _>(
+        storage::SettingsDocKey::CustomThemes,
+        |config| {
+            if let Some(existing) = config.themes.iter_mut().find(|t| {
+                t.get("id").and_then(|v| v.as_str()) == Some(&id)
+            }) {
+                *existing = theme.clone();
+            } else {
+                config.themes.push(theme.clone());
+            }
+            Ok(())
+        },
+    )?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn delete_custom_theme(id: String) -> AppResult<()> {
+    storage::update_settings_doc::<CustomThemesConfig, (), _>(
+        storage::SettingsDocKey::CustomThemes,
+        |config| {
+            config.themes.retain(|t| {
+                t.get("id").and_then(|v| v.as_str()) != Some(&id)
+            });
+            Ok(())
+        },
+    )
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct CustomThemesConfig {
+    #[serde(default)]
+    themes: Vec<serde_json::Value>,
 }
 
 #[cfg(test)]

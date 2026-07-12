@@ -1128,3 +1128,27 @@ export const themes = Object.fromEntries(themeList.map((theme) => [theme.id, the
   Record<string, Theme | undefined>;
 
 export const DEFAULT_THEME_ID = "github-dark" satisfies ThemeId;
+
+// ── Custom theme runtime cache ─────────────────────────────────────────────
+
+let customThemesCache: Theme[] = [];
+
+export function setCustomThemes(themes: Theme[]) {
+  customThemesCache = themes;
+}
+
+export function getCustomThemes(): Theme[] {
+  return customThemesCache;
+}
+
+export function getAllThemes(): readonly Theme[] {
+  return [...themeList, ...customThemesCache];
+}
+
+export function getThemeById(id: string): Theme | undefined {
+  return themes[id] ?? customThemesCache.find((t) => t.id === id);
+}
+
+export function isCustomTheme(id: string): boolean {
+  return id.startsWith("custom-");
+}
