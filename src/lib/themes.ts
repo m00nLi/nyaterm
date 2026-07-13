@@ -1035,11 +1035,11 @@ const oneLight = {
 } as const satisfies Theme;
 
 // ── WindTerm Dark ───────────────────────────────────────────────────────────
-// Inspired by WindTerm's default dark theme: neutral dark-gray backgrounds,
-// muted but clear ANSI colors, and professional IDE-like aesthetics.
-// Carefully tuned for long sessions: medium-luminance text (#cccccc),
-// non-pure-black backgrounds (#1e1e1e), and ANSI green (#5fc26a) chosen to
-// work as both foreground and `ls --color` other-writable background.
+// Inspired by WindTerm's official dark theme: dark-gray (not pure black)
+// terminal background, muted but clear ANSI colors, and professional IDE-like
+// aesthetics.  Carefully tuned for long sessions: medium-luminance text
+// (#cccccc), soft charcoal backgrounds (#1e1e1e), and ANSI green (#5fc26a)
+// chosen to work as both foreground and `ls --color` other-writable background.
 const windTermDark = {
   id: "cyber-neon",
   name: "WindTerm Dark",
@@ -1048,7 +1048,7 @@ const windTermDark = {
   colors: {
     bg: "#1e1e1e",
     bgPanel: "#252526",
-    bgTerminal: "#000000",
+    bgTerminal: "#1e1e1e",
     bgHover: "#2a2d2e",
     bgInput: "#3c3c3c",
     bgSectionHeader: "#2d2d2d",
@@ -1069,14 +1069,14 @@ const windTermDark = {
     scrollThumb: "#4e4e4e",
     accent: "#5599d5",
     terminal: {
-      background: "#000000",
+      background: "#1e1e1e",
       foreground: "#cccccc",
       cursor: "#ffffff",
       selectionBackground: "#264f78",
-      lineHighlight: "#1a1a1a",
+      lineHighlight: "#282828",
       findMatchBackground: "rgba(217, 164, 65, 0.25)",
       findMatchBorder: "#d9a441",
-      black: "#000000",
+      black: "#1e1e1e",
       red: "#e22b2b",
       green: "#00d900",
       yellow: "#d9d900",
