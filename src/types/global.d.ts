@@ -153,6 +153,7 @@ export interface SavedPassword {
 /** Terminal credential entry used for prompt-based autofill. */
 export interface SavedCredential {
   id: string;
+  sort_order: number;
   name: string;
   username: string;
   /** Plaintext password (only sent when creating/updating). */
@@ -404,6 +405,8 @@ export interface UiConfig {
   right_open_panels: string[];
   /** Relative height weight per panel id for stacked multi-open panels. */
   panel_stack_sizes: Record<string, number>;
+  network_panel_active_tab?: "tunnel" | "proxy";
+  security_auth_panel_active_tab?: "keys" | "passwords" | "otp" | "credentials";
   show_quick_cmd_bar: boolean;
   show_serial_send_panel: boolean;
   serial_send_height: number;
@@ -420,6 +423,7 @@ export interface UiConfig {
   docker_manager_interval: number;
   zellij_manager_interval: number;
   saved_connections_sort_mode?: string;
+  saved_connections_last_opened_connection_id?: string | null;
   recent_connection_ids: string[];
   transfer_height: number;
   file_explorer_show_hidden_files: boolean;

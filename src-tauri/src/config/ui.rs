@@ -237,6 +237,10 @@ pub struct UiConfig {
     pub right_open_panels: Vec<String>,
     #[serde(default)]
     pub panel_stack_sizes: HashMap<String, f64>,
+    #[serde(default = "default_network_panel_active_tab")]
+    pub network_panel_active_tab: String,
+    #[serde(default = "default_security_auth_panel_active_tab")]
+    pub security_auth_panel_active_tab: String,
     #[serde(default = "default_true_fn")]
     pub show_quick_cmd_bar: bool,
     #[serde(default = "default_false")]
@@ -269,6 +273,8 @@ pub struct UiConfig {
     pub docker_manager_interval: u32,
     #[serde(default = "default_sort_mode")]
     pub saved_connections_sort_mode: String,
+    #[serde(default)]
+    pub saved_connections_last_opened_connection_id: Option<String>,
     #[serde(default)]
     pub recent_connection_ids: Vec<String>,
     #[serde(default = "default_transfer_height")]
@@ -309,6 +315,14 @@ fn default_active_left_panel() -> Option<String> {
 
 fn default_active_right_panel() -> Option<String> {
     Some("savedConnections".to_string())
+}
+
+fn default_network_panel_active_tab() -> String {
+    "tunnel".to_string()
+}
+
+fn default_security_auth_panel_active_tab() -> String {
+    "keys".to_string()
 }
 
 fn default_true_fn() -> bool {
@@ -370,6 +384,8 @@ impl Default for UiConfig {
             left_open_panels: vec![],
             right_open_panels: vec![],
             panel_stack_sizes: HashMap::new(),
+            network_panel_active_tab: default_network_panel_active_tab(),
+            security_auth_panel_active_tab: default_security_auth_panel_active_tab(),
             show_quick_cmd_bar: true,
             show_serial_send_panel: false,
             serial_send_height: default_serial_send_height(),
@@ -386,6 +402,7 @@ impl Default for UiConfig {
             show_zellij_manager: false,
             zellij_manager_interval: default_zellij_manager_interval(),
             saved_connections_sort_mode: default_sort_mode(),
+            saved_connections_last_opened_connection_id: None,
             recent_connection_ids: vec![],
             transfer_height: default_transfer_height(),
             file_explorer_show_hidden_files: true,

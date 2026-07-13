@@ -18,6 +18,7 @@ mod window_state;
 use std::sync::Arc;
 
 use crate::cmd::app::AppLockState;
+use crate::cmd::docker::DockerSudoManager;
 use crate::core::ai::AgentApprovalManager;
 use crate::core::sftp::TransferDuplicateManager;
 use crate::core::ssh::{
@@ -40,6 +41,7 @@ pub fn run() {
     let cloud_sync_manager = Arc::new(CloudSyncManager::new());
     let agent_approval_manager = Arc::new(AgentApprovalManager::new());
     let transfer_duplicate_manager = Arc::new(TransferDuplicateManager::new());
+    let docker_sudo_manager = Arc::new(DockerSudoManager::new());
     let app_lock_state = AppLockState::default();
 
     let builder = tauri::Builder::default();
@@ -71,6 +73,7 @@ pub fn run() {
         .manage(cloud_sync_manager.clone())
         .manage(agent_approval_manager.clone())
         .manage(transfer_duplicate_manager.clone())
+        .manage(docker_sudo_manager.clone())
         .manage(app_lock_state)
         .setup(move |a| {
             app::setup(
@@ -135,6 +138,7 @@ pub fn run() {
             cmd::session::list_serial_ports,
             cmd::session::write_to_session,
             cmd::session::set_session_output_paused,
+            cmd::session::ack_session_output,
             cmd::session::resize_session,
             cmd::session::attach_session,
             cmd::session::close_session,
@@ -190,6 +194,7 @@ pub fn run() {
             cmd::connection::reorder_items,
             cmd::connection::get_ssh_keys,
             cmd::connection::get_ssh_key_passphrase,
+            cmd::connection::get_ssh_key_private_key,
             cmd::connection::save_ssh_key,
             cmd::connection::delete_ssh_key,
             cmd::connection::get_groups,
@@ -209,6 +214,7 @@ pub fn run() {
             cmd::credential::get_saved_credential_password,
             cmd::credential::save_credential,
             cmd::credential::delete_credential,
+            cmd::credential::reorder_credentials,
             cmd::settings::get_app_settings,
             cmd::settings::save_app_settings,
             cmd::settings::import_keyword_highlight_rules,
@@ -246,6 +252,11 @@ pub fn run() {
             cmd::zellij::get_remote_zellij_overview,
             cmd::zellij::zellij_kill_session,
             cmd::zellij::zellij_delete_session,
+            cmd::docker::submit_docker_sudo_password,
+            cmd::docker::cancel_docker_sudo_password,
+            cmd::docker::prepare_docker_container_logs_command,
+            cmd::docker::prepare_docker_container_shell_command,
+            cmd::docker::prepare_docker_compose_service_logs_command,
             cmd::tunnel::get_tunnels,
             cmd::tunnel::get_tunnel_groups,
             cmd::tunnel::save_tunnel,
