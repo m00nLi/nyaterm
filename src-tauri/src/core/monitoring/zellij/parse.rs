@@ -16,7 +16,7 @@ pub fn parse_zellij_overview_output(output: &str) -> ZellijOverview {
         }
 
         // Control rows (tab-separated) — do NOT ANSI-strip these,
-        // because strip_ansi_escapes removes \t characters.
+        // because strip_ansi_escapes also removes tab characters.
         if let Some(rest) = trimmed.strip_prefix("ZELLIJ_AVAILABLE\t") {
             overview.available = rest.trim() == "1";
             continue;
@@ -38,6 +38,13 @@ pub fn parse_zellij_overview_output(output: &str) -> ZellijOverview {
             continue;
         }
         if let Some(session) = parse_session_line(clean) {
+            tracing::debug!(
+                name = %session.name,
+                status = %session.status,
+                running = session.running,
+                raw_line = %clean,
+                "Parsed zellij session"
+            );
             overview.sessions.push(session);
         }
     }
@@ -60,9 +67,20 @@ fn parse_session_line(line: &str) -> Option<ZellijSession> {
         .map(|s| s.trim_start_matches("Created ").to_string())
         .unwrap_or_default();
 
-    let status_raw = extract_between(line, '(', ')').unwrap_or_default();
-    let status_raw = status_raw.split(" - ").next().unwrap_or("").trim();
-    let running = status_raw.eq_ignore_ascii_case("RUNNING");
+    // Extract the LAST parenthesized group as status (zellij format:
+    // "name [Created ...] (STATUS - details)")
+    // Using the last group avoids matching parentheses in the session name.
+    let status_raw = extract_last_between(line, '(', ')').unwrap_or_default();
+
+    // A session is EXITED only if the status explicitly says so.
+    // Everything else (RUNNING, Attached, Connected, etc.) is treated as running.
+    let is_exited = status_raw
+        .split(" - ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .eq_ignore_ascii_case("EXITED");
+    let running = !is_exited;
 
     Some(ZellijSession {
         name,
@@ -72,10 +90,19 @@ fn parse_session_line(line: &str) -> Option<ZellijSession> {
     })
 }
 
+/// Extract the first substring between `open` and `close` delimiters.
 fn extract_between(s: &str, open: char, close: char) -> Option<String> {
     let start = s.find(open)? + 1;
     let end = s[start..].find(close)? + start;
     Some(s[start..end].to_string())
+}
+
+/// Extract the LAST substring between `open` and `close` delimiters.
+fn extract_last_between(s: &str, open: char, close: char) -> Option<String> {
+    let last_close = s.rfind(close)?;
+    let before_close = &s[..last_close];
+    let last_open = before_close.rfind(open)?;
+    Some(s[last_open + 1..last_close].to_string())
 }
 
 #[cfg(test)]
@@ -107,6 +134,16 @@ mod tests {
     }
 
     #[test]
+    fn parses_running_session_with_pane_count() {
+        // zellij may show "RUNNING - 2 panes" for active sessions
+        let raw = "dev-session [Created 1h ago] (RUNNING - 2 panes)\n";
+        let overview = parse_zellij_overview_output(raw);
+        assert_eq!(overview.sessions.len(), 1);
+        assert!(overview.sessions[0].running);
+        assert_eq!(overview.sessions[0].status, "RUNNING");
+    }
+
+    #[test]
     fn parses_no_sessions_found() {
         let raw = concat!(
             "ZELLIJ_AVAILABLE\t1\n",
@@ -134,6 +171,15 @@ mod tests {
         assert_eq!(overview.sessions[0].name, "test-session");
         assert!(overview.sessions[0].running);
         assert!(overview.sessions[0].created.is_empty());
+    }
+
+    #[test]
+    fn treats_unknown_status_as_running() {
+        // Any status that is not explicitly EXITED should be treated as running
+        let raw = "weird-session [Created 5m ago] (Attached - 3 panes)\n";
+        let overview = parse_zellij_overview_output(raw);
+        assert_eq!(overview.sessions.len(), 1);
+        assert!(overview.sessions[0].running);
     }
 
     #[test]
