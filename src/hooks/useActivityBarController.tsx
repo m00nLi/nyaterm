@@ -18,7 +18,6 @@ import {
 } from "react-icons/md";
 import { PiRecordFill } from "react-icons/pi";
 import { SiDocker, SiNvidia } from "react-icons/si";
-import { TerminalSquare } from "lucide-react";
 import type { ActivityBarItem } from "@/components/layout/ActivityBar";
 import {
   buildMultiPanelToggleUpdate,
@@ -225,7 +224,14 @@ export function useActivityBarController({
       gpuMonitor: { icon: <SiNvidia />, tooltip: t("panel.gpuMonitor") },
       processManager: { icon: <MdListAlt />, tooltip: t("panel.processManager") },
       dockerManager: { icon: <SiDocker />, tooltip: t("panel.dockerManager") },
-      zellijManager: { icon: <TerminalSquare />, tooltip: t("panel.zellijManager") },
+      zellijManager: {
+      icon: (
+        <svg viewBox="0 0 24 24" className="size-[18px]" fill="currentColor">
+          <text x="12" y="17" textAnchor="middle" fontSize="14" fontWeight="700" fill="currentColor">Zj</text>
+        </svg>
+      ),
+      tooltip: t("panel.zellijManager"),
+    },
       quickCmdBar: { icon: <MdBolt />, tooltip: t("panel.quickCommands") },
       serialSend: { icon: <MdSend />, tooltip: t("panel.serialSend", "Command Send") },
       recording: {
