@@ -22,7 +22,16 @@ pub async fn exec_ssh_session_command(
     // Use an independent SSH connection if possible, so that opening an exec
     // channel doesn't kill the shell session on servers that don't support
     // multiple channels (e.g. dropbear/Termux on port 8022).
-    let ssh_handle = get_or_create_independent_handle(manager, session_id).await?;
+    //
+    // The handle creation (which may perform a full SSH connect+auth) is
+    // bounded by the same timeout as the command itself, so that a stalled
+    // connection or host-key/auth prompt doesn't hang callers indefinitely.
+    let ssh_handle = tokio::time::timeout(
+        timeout,
+        get_or_create_independent_handle(manager, session_id),
+    )
+    .await
+    .map_err(|_| AppError::Channel("SSH connection for remote exec timed out".to_string()))??;
     exec_ssh_command(&ssh_handle, command, timeout).await
 }
 
