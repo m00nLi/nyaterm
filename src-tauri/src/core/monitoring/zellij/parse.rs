@@ -2,10 +2,10 @@ use super::types::{ZellijOverview, ZellijSession};
 
 /// Parse the output of `zellij list-sessions`.
 ///
-/// Example input lines:
-///   "default [Created 2m ago] (EXITED - attach to resurrect)"
-///   "dev-session [Created 1h ago] (RUNNING)"
-///   "No sessions found."  (zellij prints this when empty)
+/// Zellij may emit ANSI color codes in its output; these are stripped
+/// before parsing session lines. Control rows (ZELLIJ_AVAILABLE, etc.)
+/// are never stripped since they use tab separators that the ANSI
+/// stripper would remove.
 pub fn parse_zellij_overview_output(output: &str) -> ZellijOverview {
     let mut overview = ZellijOverview::default();
 
@@ -15,13 +15,14 @@ pub fn parse_zellij_overview_output(output: &str) -> ZellijOverview {
             continue;
         }
 
-        // Control rows (tab-separated)
+        // Control rows (tab-separated) — do NOT ANSI-strip these,
+        // because strip_ansi_escapes removes \t characters.
         if let Some(rest) = trimmed.strip_prefix("ZELLIJ_AVAILABLE\t") {
-            overview.available = rest == "1";
+            overview.available = rest.trim() == "1";
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("ZELLIJ_VERSION\t") {
-            overview.version = rest.to_string();
+            overview.version = rest.trim().to_string();
             continue;
         }
 
@@ -30,8 +31,13 @@ pub fn parse_zellij_overview_output(output: &str) -> ZellijOverview {
             continue;
         }
 
-        // Session lines: "name [Created ...] (STATUS ...)" or "name (STATUS)"
-        if let Some(session) = parse_session_line(trimmed) {
+        // Session lines: strip ANSI color codes, then parse
+        let clean = strip_ansi_escapes::strip_str(trimmed);
+        let clean = clean.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if let Some(session) = parse_session_line(clean) {
             overview.sessions.push(session);
         }
     }
@@ -40,7 +46,6 @@ pub fn parse_zellij_overview_output(output: &str) -> ZellijOverview {
 }
 
 fn parse_session_line(line: &str) -> Option<ZellijSession> {
-    // Extract session name: everything before " [" or " ("
     let name_end = line
         .find(" [")
         .or_else(|| line.find(" ("))
@@ -50,13 +55,11 @@ fn parse_session_line(line: &str) -> Option<ZellijSession> {
         return None;
     }
 
-    // Extract created time from "[Created ...]"
     let created = extract_between(line, '[', ']')
         .filter(|s| s.starts_with("Created "))
         .map(|s| s.trim_start_matches("Created ").to_string())
         .unwrap_or_default();
 
-    // Extract status from "(...)"
     let status_raw = extract_between(line, '(', ')').unwrap_or_default();
     let status_raw = status_raw.split(" - ").next().unwrap_or("").trim();
     let running = status_raw.eq_ignore_ascii_case("RUNNING");
@@ -69,7 +72,6 @@ fn parse_session_line(line: &str) -> Option<ZellijSession> {
     })
 }
 
-/// Extract the first substring between `open` and `close` delimiters.
 fn extract_between(s: &str, open: char, close: char) -> Option<String> {
     let start = s.find(open)? + 1;
     let end = s[start..].find(close)? + start;
@@ -94,12 +96,10 @@ mod tests {
         assert!(overview.available);
         assert_eq!(overview.version, "zellij 0.42.0");
         assert_eq!(overview.sessions.len(), 2);
-
         assert_eq!(overview.sessions[0].name, "default");
         assert_eq!(overview.sessions[0].created, "2m ago");
         assert_eq!(overview.sessions[0].status, "EXITED");
         assert!(!overview.sessions[0].running);
-
         assert_eq!(overview.sessions[1].name, "dev-session");
         assert_eq!(overview.sessions[1].created, "1h ago");
         assert_eq!(overview.sessions[1].status, "RUNNING");
@@ -115,7 +115,6 @@ mod tests {
         );
 
         let overview = parse_zellij_overview_output(raw);
-
         assert!(overview.available);
         assert!(overview.sessions.is_empty());
     }
@@ -123,7 +122,6 @@ mod tests {
     #[test]
     fn parses_zellij_not_installed() {
         let overview = parse_zellij_overview_output("ZELLIJ_AVAILABLE\t0\n");
-
         assert!(!overview.available);
         assert!(overview.sessions.is_empty());
     }
@@ -132,10 +130,25 @@ mod tests {
     fn parses_session_without_created_time() {
         let raw = "test-session (RUNNING)\n";
         let overview = parse_zellij_overview_output(raw);
-
         assert_eq!(overview.sessions.len(), 1);
         assert_eq!(overview.sessions[0].name, "test-session");
         assert!(overview.sessions[0].running);
         assert!(overview.sessions[0].created.is_empty());
+    }
+
+    #[test]
+    fn strips_ansi_color_codes_from_session_lines() {
+        let esc = "\u{001b}";
+        let raw = format!(
+            "ZELLIJ_AVAILABLE\t1\nZELLIJ_VERSION\tzellij 0.42.0\n{esc}[32mdev-session{esc}[0m [Created 1h ago] ({esc}[32mRUNNING{esc}[0m)\n{esc}[31;1mdefault{esc}[0m [Created 2m ago] ({esc}[31;1mEXITED{esc}[0m - attach to resurrect)\n",
+        );
+
+        let overview = parse_zellij_overview_output(&raw);
+
+        assert_eq!(overview.sessions.len(), 2);
+        assert_eq!(overview.sessions[0].name, "dev-session");
+        assert!(overview.sessions[0].running);
+        assert_eq!(overview.sessions[1].name, "default");
+        assert!(!overview.sessions[1].running);
     }
 }
