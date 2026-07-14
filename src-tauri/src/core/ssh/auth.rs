@@ -382,6 +382,7 @@ fn resolve_saved_ssh_config(
         post_login,
         ssh_algorithms: conn.ssh_algorithms.clone(),
         sftp: conn.sftp.clone(),
+        runtime_password: Default::default(),
     })
 }
 
@@ -714,6 +715,16 @@ pub(super) async fn authenticate_handle(
         None,
     );
     persist_runtime_auth_updates(app, config, &updates)?;
+
+    // Share the runtime-resolved password with auxiliary connections
+    // (remote_exec, SFTP) via the SshConfig's shared cell.  This is critical
+    // for temporary SSH sessions (user@host quick-connect) where the password
+    // is entered at runtime and cannot be persisted to a saved connection.
+    if let Some(ref secret) = updates.password {
+        if let Ok(mut slot) = config.runtime_password.lock() {
+            *slot = Some(secret.value.clone());
+        }
+    }
 
     Ok(())
 }

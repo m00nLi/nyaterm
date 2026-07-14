@@ -469,6 +469,14 @@ async fn create_ssh_session_inner(
                     result;
                 let injection_active = injection_script.is_some();
 
+                // Write the runtime-resolved password back into config.auth
+                // (same as the normal path above).
+                if let Ok(slot) = config.runtime_password.lock() {
+                    if let Some(ref pw) = *slot {
+                        config.auth = super::client::SshAuth::Password { password: Some(pw.clone()) };
+                    }
+                }
+
                 let session_info = SessionInfo {
                     id: session_id.clone(),
                     name: config.name.clone(),
@@ -545,6 +553,16 @@ async fn create_ssh_session_inner(
         };
     drop(handle);
     let injection_active = injection_script.is_some();
+
+    // Write the runtime-resolved password back into config.auth so that
+    // auxiliary connections (remote_exec, SFTP) can re-authenticate.
+    // This is essential for temporary SSH sessions (user@host quick-connect)
+    // where the password was entered at runtime.
+    if let Ok(slot) = config.runtime_password.lock() {
+        if let Some(ref pw) = *slot {
+            config.auth = super::client::SshAuth::Password { password: Some(pw.clone()) };
+        }
+    }
 
     if let (Some(rx), Some(x11_config)) = (x11_rx, x11_config) {
         super::x11_forwarding::spawn_x11_forwarder(app.clone(), session_id.clone(), rx, x11_config);

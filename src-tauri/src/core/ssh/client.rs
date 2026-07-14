@@ -42,6 +42,16 @@ pub struct SshConfig {
     pub ssh_algorithms: Option<SshAlgorithmPreferences>,
     #[serde(default)]
     pub sftp: SftpSettings,
+    /// Runtime-resolved password shared between the main SSH connection and
+    /// auxiliary connections (remote_exec, SFTP).  Set by `authenticate_handle`
+    /// when the user enters a password at runtime (e.g. temporary SSH sessions
+    /// that have no saved credentials).  This field is not serialized.
+    #[serde(skip, default = "default_runtime_password")]
+    pub runtime_password: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+fn default_runtime_password() -> Arc<std::sync::Mutex<Option<String>>> {
+    Arc::new(std::sync::Mutex::new(None))
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
