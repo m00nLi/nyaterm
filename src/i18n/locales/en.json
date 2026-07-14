@@ -137,6 +137,14 @@
     "quickPrompt": "Example: find top CPU processes",
     "quote": "Quote",
     "reasoning": "Reasoning",
+    "reasoningEffort": {
+      "auto": "Auto",
+      "high": "High",
+      "low": "Light",
+      "medium": "Medium",
+      "none": "Off",
+      "xhigh": "Extreme"
+    },
     "recordHistory": "Record AI chat history",
     "redaction": "Redact sensitive data",
     "refreshModels": "Refresh model list",
@@ -305,6 +313,9 @@
     "hostPlaceholder": "192.168.1.100 or user@host:port",
     "hostRequired": "Host is required",
     "icon": "Icon",
+    "iconAutoDetect": "Auto detect",
+    "iconAutoDetectRemoteStatsDisabledTooltip": "Requires remote resource stats.",
+    "iconAutoDetectTooltip": "Updates from remote system info.",
     "inputPassword": "Password",
     "loadingSerialPorts": "Loading serial ports...",
     "localTerminal": "Local",
@@ -411,6 +422,7 @@
     "telnetLocalEchoDesc": "Show typed input locally when the device does not echo.",
     "telnetLocalLineEdit": "Local line editing / Send line on Enter",
     "telnetLocalLineEditDesc": "Edit input locally and send the full command when Enter is pressed. Useful for debug ports that do not support remote Backspace.",
+    "telnetNoAuthenticationDescription": "Connect without sending a saved Telnet password automatically.",
     "telnetRawTcpCli": "Embedded debug port / Raw TCP CLI",
     "telnetRawTcpCliDesc": "Suitable for non-standard Telnet, embedded debug ports, and device CLIs. When enabled, Telnet negotiation is disabled and input is passed through directly.",
     "telnetRawTcpCliLongDesc": "Disables Telnet negotiation and passes input directly through for TVs, routers, switches, and embedded debug ports.",
@@ -745,6 +757,15 @@
     "unavailable": "NVIDIA GPU monitoring is not available on this SSH host",
     "unknownGpu": "Unknown GPU",
     "uuid": "UUID"
+  },
+  "headerStatus": {
+    "host": "Host overview",
+    "resources": "Resources",
+    "select": "Choose header status",
+    "session": "Session",
+    "uptimeDays": "{{count}}d",
+    "uptimeHours": "{{count}}h",
+    "uptimeMinutes": "{{count}}m"
   },
   "lockScreen": {
     "message": "Locked due to inactivity",
@@ -1136,6 +1157,8 @@
     "deleteFailed": "Delete failed: {{error}}",
     "deleteFolder": "Delete Folder",
     "deleteFolderConfirm": "Delete folder '{{name}}' and all contents?",
+    "deleteSelected": "Delete Selected",
+    "deleteSelectedConfirm": "Delete {{count}} selected connections? This can't be undone.",
     "description": "Description",
     "edit": "Edit",
     "filter": "Filter...",
@@ -1958,6 +1981,11 @@
     "duplicateFailed": "Duplicate failed",
     "duplicateWithCommand": "Duplicate and Run Command",
     "ipCopied": "IP address copied",
+    "lockTab": "Lock Tab",
+    "lockToggleFailed": "Failed to update tab lock",
+    "locked": "Locked",
+    "lockedCloseBlocked": "Unlock this tab before closing it",
+    "lockedTabsSkipped": "Locked tabs were skipped",
     "multiplexSsh": "Reuse SSH Connection",
     "multiplexSshFailed": "Failed to reuse SSH channel",
     "multiplexSshWithCommand": "Reuse SSH Connection and Run Command",
@@ -1980,6 +2008,7 @@
     "splitVertical": "Split Vertical",
     "sshAddressCopied": "SSH address copied",
     "sshAdvanced": "SSH Advanced",
+    "unlockTab": "Unlock Tab",
     "unsplit": "Merge All Panes"
   },
   "temporarySsh": {
