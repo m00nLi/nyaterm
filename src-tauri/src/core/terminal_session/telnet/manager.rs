@@ -46,6 +46,7 @@ pub async fn create_telnet_session(
         ssh_handle: None,
         cwd,
         remote_fs: None,
+        aux_exec_handle: Default::default(),
     };
     manager.add_session(session_handle).await;
 

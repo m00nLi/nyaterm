@@ -51,30 +51,27 @@ pub async fn exec_ssh_session_command_with_stdin(
     exec_ssh_command(&ssh_handle, command, Some(stdin), timeout).await
 }
 
-/// Returns an independent SSH handle for the session, creating one if needed.
+/// Returns an independent SSH handle for the session, creating and caching
+/// one if needed.  The cached handle is stored in `SessionHandle::aux_exec_handle`
+/// so that repeated Docker/Process/GPU/stats calls reuse the same connection.
 ///
 /// Uses the live session config (not the saved connection) to ensure the
 /// auxiliary connection targets the same host/user as the terminal.
 ///
-/// Falls back to the session's shared handle when a new connection cannot be
-/// established (e.g. temporary sessions without a config).
+/// If the independent connection cannot be established, returns an error
+/// rather than falling back to the shared handle — opening exec channels on
+/// the shared transport can kill the terminal session on servers that don't
+/// support multiple channels.
 async fn get_or_create_independent_handle(
     manager: &Arc<SessionManager>,
     session_id: &str,
 ) -> AppResult<Arc<SshConnectionHandles>> {
-    let (ssh_config, shared_handle) = {
+    // Check the cache first — avoid holding the session lock during connect.
+    let (ssh_config, app, cached_handle) = {
         let sessions = manager.sessions.lock().await;
         let session = sessions
             .get(session_id)
             .ok_or_else(|| AppError::SessionNotFound(format!("Session '{session_id}' not found")))?;
-
-        let shared_handle = session
-            .ssh_handle
-            .as_ref()
-            .ok_or_else(|| AppError::Config("Not an SSH session".to_string()))?
-            .clone()
-            .downcast::<SshConnectionHandles>()
-            .map_err(|_| AppError::Config("Failed to get SSH handle".to_string()))?;
 
         let ssh_config = session
             .ssh_config
@@ -82,30 +79,50 @@ async fn get_or_create_independent_handle(
             .and_then(|cfg| cfg.downcast_ref::<crate::core::ssh::SshConfig>())
             .cloned();
 
-        (ssh_config, shared_handle)
+        let app = manager.app();
+        let cached = session.aux_exec_handle.lock().await.clone();
+
+        (ssh_config, app, cached)
     };
 
-    if let (Some(config), Some(app)) = (&ssh_config, manager.app()) {
-        match crate::core::ssh::create_ssh_handle_from_config(&app, config).await {
-            Ok(handle) => {
-                tracing::info!(
-                    session_id,
-                    "Created independent SSH connection for remote exec"
-                );
-                return Ok(handle);
-            }
-            Err(error) => {
-                tracing::warn!(
-                    session_id,
-                    %error,
-                    "Failed to create independent SSH connection for remote exec, \
-                     falling back to shared connection"
-                );
-            }
+    // Return cached handle if still alive.
+    if let Some(handle) = cached_handle {
+        if !handle.target_handle().lock().await.is_closed() {
+            return Ok(handle);
         }
+        tracing::info!(session_id, "Cached aux exec handle is closed, reconnecting");
     }
 
-    Ok(shared_handle)
+    let (config, app) = (ssh_config.ok_or_else(|| AppError::Config(
+        "No SSH config available for independent connection".to_string(),
+    ))?, app.ok_or_else(|| AppError::Config(
+        "No app handle available".to_string(),
+    ))?);
+
+    match crate::core::ssh::create_ssh_handle_from_config(&app, &config).await {
+        Ok(handle) => {
+            tracing::info!(
+                session_id,
+                "Created independent SSH connection for remote exec"
+            );
+            // Cache the handle for reuse.
+            let sessions = manager.sessions.lock().await;
+            if let Some(session) = sessions.get(session_id) {
+                *session.aux_exec_handle.lock().await = Some(handle.clone());
+            }
+            Ok(handle)
+        }
+        Err(error) => {
+            tracing::warn!(
+                session_id,
+                %error,
+                "Failed to create independent SSH connection for remote exec"
+            );
+            Err(AppError::Channel(format!(
+                "Could not establish an independent SSH connection for remote exec: {error}"
+            )))
+        }
+    }
 }
 
 async fn exec_ssh_command(

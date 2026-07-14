@@ -53,6 +53,9 @@ export function parseUserHostInput(value: string): ParsedHostInput | null {
 
 /**
  * Parse host[:port] or [ipv6][:port] from the host portion.
+ * Returns port as null when no port is specified or when the port is
+ * invalid (non-numeric, out of range).  Callers should treat null as
+ * "no port override" rather than an error.
  */
 function parseHostPort(target: string): { host: string; port: number | null } {
   // IPv6 bracketed: [::1] or [::1]:22
@@ -64,8 +67,7 @@ function parseHostPort(target: string): { host: string; port: number | null } {
     const host = target.slice(1, end); // strip brackets — SSH connector expects bare IPv6
     const rest = target.slice(end + 1);
     if (rest.startsWith(":")) {
-      const port = Number(rest.slice(1));
-      return { host, port: Number.isFinite(port) ? port : null };
+      return { host, port: parsePort(rest.slice(1)) };
     }
     return { host, port: null };
   }
@@ -74,10 +76,19 @@ function parseHostPort(target: string): { host: string; port: number | null } {
   const colonCount = (target.match(/:/g) ?? []).length;
   if (colonCount === 1) {
     const [host, portText] = target.split(":");
-    const port = portText ? Number(portText) : null;
-    return { host, port };
+    return { host, port: parsePort(portText) };
   }
 
   // No port (or ambiguous multiple colons without brackets — treat as raw host)
   return { host: target, port: null };
+}
+
+/**
+ * Parse a port string into a valid port number (1–65535), or null if invalid.
+ */
+function parsePort(value: string): number | null {
+  if (!value) return null;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return port;
 }

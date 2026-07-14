@@ -36,9 +36,6 @@ struct SftpConnectionInfo {
     /// fresh authenticated SSH connection that matches the session's
     /// current host/user/credentials (not a potentially-stale saved config).
     ssh_config: Option<crate::core::ssh::SshConfig>,
-    /// Fallback: the existing shared SSH handle (used when connection_id
-    /// is not available, e.g. for temporary sessions).
-    shared_handle: Arc<SshConnectionHandles>,
     host: String,
     port: u16,
     username: String,
@@ -220,13 +217,10 @@ async fn get_ssh_info(
         .get(session_id)
         .ok_or_else(|| AppError::SessionNotFound(format!("Session '{}' not found", session_id)))?;
 
-    let shared_handle = session
-        .ssh_handle
-        .as_ref()
-        .ok_or_else(|| AppError::Config("Not an SSH session".to_string()))?
-        .clone()
-        .downcast::<SshConnectionHandles>()
-        .map_err(|_| AppError::Config("Failed to get SSH handle".to_string()))?;
+    // Verify this is an SSH session.
+    if session.ssh_handle.is_none() {
+        return Err(AppError::Config("Not an SSH session".to_string()));
+    }
 
     let (ssh_config, host, port, username) = if let Some(ref cfg_any) = session.ssh_config {
         if let Some(cfg) = cfg_any.downcast_ref::<crate::core::ssh::SshConfig>() {
@@ -240,7 +234,6 @@ async fn get_ssh_info(
 
     Ok(SftpConnectionInfo {
         ssh_config,
-        shared_handle,
         host,
         port,
         username,
@@ -277,6 +270,10 @@ async fn get_or_create_auto_fs(
     // We use the live session config (not the saved connection) so that
     // SFTP always targets the same host/user as the terminal, even if the
     // user edits the saved connection while the session is open.
+    //
+    // If the independent connection fails, we return an error rather than
+    // falling back to the shared handle — opening SFTP on the shared
+    // transport can kill the terminal on multi-channel-incompatible servers.
     let ssh_handle = if let (Some(ref config), Some(app)) = (&info.ssh_config, manager.app()) {
         match crate::core::ssh::create_ssh_handle_from_config(&app, config).await {
             Ok(handle) => {
@@ -290,16 +287,21 @@ async fn get_or_create_auto_fs(
                 tracing::warn!(
                     session_id,
                     %error,
-                    "Failed to create independent SSH connection for SFTP, \
-                     falling back to shared connection"
+                    "Failed to create independent SSH connection for SFTP"
                 );
-                info.shared_handle
+                return Err(AppError::Channel(
+                    "Could not establish an independent SSH connection for the file browser. \
+                     The terminal session is not affected.".to_string()
+                ));
             }
         }
     } else {
-        // No live config (shouldn't happen for SSH sessions) or no app
-        // handle — fall back to the shared connection.
-        info.shared_handle
+        // No live config or no app handle — this shouldn't happen for
+        // normal SSH sessions.  Return an error rather than risk the
+        // shared connection.
+        return Err(AppError::Config(
+            "SSH config or app handle unavailable for SFTP".to_string()
+        ));
     };
 
     let auto_fs = Arc::new(AutoRemoteFs::new(ssh_handle, &info.host, info.port, &info.username));
@@ -711,6 +713,7 @@ mod tests {
                 ssh_handle: None,
                 cwd: Arc::new(Mutex::new(None)),
                 remote_fs: None,
+        aux_exec_handle: Default::default(),
             })
             .await;
 

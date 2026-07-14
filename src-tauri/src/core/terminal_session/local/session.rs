@@ -45,6 +45,7 @@ pub async fn create_local_session(
         ssh_handle: None,
         cwd: cwd.clone(),
         remote_fs: None,
+        aux_exec_handle: Default::default(),
     };
     manager.add_session(session_handle).await;
 

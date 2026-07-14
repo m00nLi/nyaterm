@@ -139,6 +139,9 @@ pub struct SessionHandle {
     pub cwd: SharedCwd,
     /// Lazily-initialised remote file system (auto-fallback across SFTP / SCP backends).
     pub remote_fs: Option<Arc<crate::core::sftp::AutoRemoteFs>>,
+    /// Cached independent SSH handle for remote exec (Docker/Process/GPU/stats).
+    /// Avoids re-establishing a full SSH connection on every command.
+    pub aux_exec_handle: tokio::sync::Mutex<Option<Arc<crate::core::ssh::SshConnectionHandles>>>,
 }
 
 pub struct SessionCreationGuard {
@@ -710,6 +713,7 @@ mod tests {
             ssh_handle: None,
             cwd: Arc::new(Mutex::new(None)),
             remote_fs: None,
+            aux_exec_handle: Default::default(),
         }
     }
 
