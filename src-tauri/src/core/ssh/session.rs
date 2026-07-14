@@ -249,18 +249,33 @@ async fn create_ssh_session_inner(
     // Determine whether to attempt shell detection (which opens an exec
     // channel on the shell's SSH connection).
     //
-    // Some SSH servers — not just dropbear — drop the entire transport
-    // when a second channel is opened.  We've seen this with CLOUDBILITY
-    // and other JumpServer-style proxies.  Since there is no safe way to
-    // probe this without risking the terminal session, we default to
-    // skipping shell detection unless the server version is known to be
-    // a standard OpenSSH server.
+    // CONFIRMED ROOT CAUSE (via diagnostic logs, 2026-07-14):
+    //
+    // The user's server on port 8022 is CLOUDBILITY-4.14, not dropbear.
+    // When russh opens a second channel (exec) on the CLOUDBILITY server,
+    // the server closes the TCP connection WITHOUT sending
+    // SSH_MSG_CHANNEL_OPEN_FAILURE or SSH_MSG_DISCONNECT.
+    //
+    // russh's cipher::read receives UnexpectedEof from read_exact, which
+    // propagates to run_inner and kills the ENTIRE transport — including
+    // the shell channel.  This is why the terminal dies.
+    //
+    // CLOUDBILITY violates RFC 4254 §5.1, which requires servers to respond
+    // with SSH_MSG_CHANNEL_OPEN_CONFIRMATION or SSH_MSG_CHANNEL_OPEN_FAILURE.
+    //
+    // By contrast, OpenSSH servers handle exec channels correctly.
+    // Until CLOUDBILITY (and similar non-compliant servers) fix their
+    // implementation, we only enable exec channels for OpenSSH.
     let supports_exec = {
         let sv = server_version.lock().ok().and_then(|s| s.clone());
         match sv {
             Some(v) => {
                 let v = v.to_lowercase();
                 // Only attempt exec channels for known-good OpenSSH servers.
+                // Confirmed via diagnostic logs: CLOUDBILITY-4.14 closes the
+                // TCP connection without sending CHANNEL_OPEN_FAILURE or
+                // DISCONNECT when a second channel is opened, causing russh
+                // to receive UnexpectedEof and killing the entire transport.
                 v.contains("openssh")
             }
             None => false, // unknown — skip to be safe

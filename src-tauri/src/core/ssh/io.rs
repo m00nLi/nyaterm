@@ -201,9 +201,9 @@ async fn install_remote_shell_integration(
 /// the shell has produced its initial output (banner / MOTD) so that the
 /// welcome text is not swallowed.
 ///
-/// When `supports_exec` is false (e.g. dropbear/Termux), shell detection
-/// and integration are skipped because these servers drop the transport
-/// when an exec channel is opened.
+/// When `supports_exec` is false (e.g. non-OpenSSH servers), shell detection
+/// and integration are skipped because russh has known transport bugs that
+/// can drop the connection when a second channel is opened on these servers.
 pub(super) async fn open_shell_channel(
     handle: &mut client::Handle<SshHandler>,
     session_id: &str,
@@ -218,10 +218,10 @@ pub(super) async fn open_shell_channel(
     Option<String>,
 )> {
     // Open the shell channel FIRST, before any exec channels.
-    // Some SSH servers (e.g. dropbear/Termux on port 8022) do not support
-    // exec channels at all and will drop the entire transport with "early eof"
-    // when we try to open one.  By opening the shell channel first, we ensure
-    // the terminal works even on such servers.
+    // CLOUDBILITY-4.14 (confirmed via logs) closes the TCP connection when
+    // a second channel is opened, causing russh to receive UnexpectedEof.
+    // By opening the shell channel first, we ensure the terminal works even
+    // if shell detection is later skipped.
     let channel = handle
         .channel_open_session()
         .await
@@ -267,12 +267,21 @@ pub(super) async fn open_shell_channel(
             if !supports_exec {
                 tracing::info!(
                     session_id = %session_id,
-                    "Skipping shell detection (server does not support exec channels) — OSC 7 injection will not be available"
+                    "Skipping shell detection (non-OpenSSH server — exec channels disabled to avoid russh transport bug) — OSC 7 injection will not be available"
                 );
                 None
             } else {
+                tracing::info!(
+                    session_id = %session_id,
+                    "About to call detect_shell_type — this opens an exec channel on the shell's SSH connection"
+                );
                 match detect_shell_type(handle).await {
                     Some(shell_kind) => {
+                        tracing::info!(
+                            session_id = %session_id,
+                            shell = ?shell_kind,
+                            "detect_shell_type succeeded — exec channel worked"
+                        );
                         detected_shell = Some(shell_kind);
                         let script = if cwd_follow_mode == SftpCwdFollowMode::RcFile {
                             match install_remote_shell_integration(handle, shell_kind).await {
@@ -313,6 +322,10 @@ pub(super) async fn open_shell_channel(
                         script
                     }
                     None => {
+                        tracing::info!(
+                            session_id = %session_id,
+                            "detect_shell_type returned None — exec channel may have failed or produced no output"
+                        );
                         tracing::debug!(
                             session_id = %session_id,
                             "Shell detection returned no output — skipping OSC 7 injection"

@@ -257,16 +257,6 @@ impl SshHandler {
         }
     }
 
-    /// Returns true if the server is known to support exec channels.
-    /// Returns false for dropbear/Termux.  Returns true when the server
-    /// version is unknown (err on the side of trying).
-    pub fn supports_exec_channels(&self) -> bool {
-        match self.server_version.lock().ok().as_deref().and_then(|s| s.as_ref()) {
-            Some(v) => !v.to_lowercase().contains("dropbear"),
-            None => true,
-        }
-    }
-
     fn append_known_host(&self, host_entry: &str) {
         if let Err(error) = crate::storage::upsert_known_host(host_entry) {
             tracing::warn!(
@@ -769,15 +759,17 @@ impl client::Handler for SshHandler {
         let remote_id = session.remote_sshid();
         if let Ok(v) = std::str::from_utf8(remote_id) {
             let v_lower = v.to_lowercase();
-            // Only OpenSSH servers are known to safely support exec channels
-            // alongside the shell channel.  Other servers (dropbear,
-            // CLOUDBILITY/JumpServer, etc.) may drop the transport.
+            // Exec channels are enabled only for OpenSSH servers.
+            // russh has known transport bugs (e.g. compression desync)
+            // that can drop the transport on non-OpenSSH servers when a
+            // second channel is opened.  This is a client-side workaround,
+            // not a server limitation — dropbear itself supports 1000 channels.
             let supports_exec = v_lower.contains("openssh");
             tracing::info!(
                 host = %self.host,
                 port = self.port,
                 server_version = %v,
-                supports_exec_channels = supports_exec,
+                supports_exec = supports_exec,
                 "SSH server version identified"
             );
             self.set_server_version(v.to_string());

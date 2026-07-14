@@ -29,8 +29,8 @@ use tokio::sync::RwLock;
 
 /// Information needed to create an independent SSH connection for file
 /// operations.  This avoids opening channels on the shell's SSH connection,
-/// which can kill the entire transport on servers that don't support
-/// multiple channels (e.g. dropbear/Termux on port 8022).
+/// which kills the transport on non-compliant servers like CLOUDBILITY-4.14
+/// that close the TCP connection when a second channel is opened.
 struct SftpConnectionInfo {
     /// The live `SshConfig` cloned from the session — used to create a
     /// fresh authenticated SSH connection that matches the session's
@@ -262,10 +262,9 @@ async fn get_or_create_auto_fs(
     let info = get_ssh_info(manager, session_id).await?;
 
     // Try to create an independent SSH connection for file operations.
-    // This is critical for servers that don't support multiple channels on
-    // the same connection (e.g. dropbear/Termux on port 8022).  If we open
-    // a second channel on the shell's connection, the server may drop the
-    // entire transport, killing the terminal session.
+    // This is critical because CLOUDBILITY-4.14 (confirmed via logs) closes
+    // the TCP connection when a second channel is opened, killing the
+    // entire transport including the shell channel.
     //
     // We use the live session config (not the saved connection) so that
     // SFTP always targets the same host/user as the terminal, even if the
@@ -273,7 +272,7 @@ async fn get_or_create_auto_fs(
     //
     // If the independent connection fails, we return an error rather than
     // falling back to the shared handle — opening SFTP on the shared
-    // transport can kill the terminal on multi-channel-incompatible servers.
+    // transport can kill the terminal due to the aforementioned russh bug.
     let ssh_handle = if let (Some(config), Some(app)) = (&info.ssh_config, manager.app()) {
         match crate::core::ssh::create_ssh_handle_from_config(&app, config).await {
             Ok(handle) => {

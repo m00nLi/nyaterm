@@ -20,8 +20,8 @@ pub async fn exec_ssh_session_command(
     timeout: Duration,
 ) -> AppResult<RemoteCommandOutput> {
     // Use an independent SSH connection if possible, so that opening an exec
-    // channel doesn't kill the shell session on servers that don't support
-    // multiple channels (e.g. dropbear/Termux on port 8022).
+    // channel doesn't kill the shell session on non-compliant servers like
+    // CLOUDBILITY-4.14 that close the TCP connection on second channel open.
     //
     // The handle creation (which may perform a full SSH connect+auth) is
     // bounded by the same timeout as the command itself, so that a stalled
