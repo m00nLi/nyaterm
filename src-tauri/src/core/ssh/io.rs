@@ -27,7 +27,13 @@ const SUPPRESSED_VISIBLE_FALLBACK_MAX_BYTES: usize = 64 * 1024;
 /// Returns the detected [`ShellKind`], or `None` when the exec channel
 /// fails / returns empty output — which is the normal behaviour of
 /// non-standard "shells" such as JumpServer (koko).
-async fn detect_shell_type(handle: &mut client::Handle<SshHandler>) -> Option<ShellKind> {
+///
+/// **Safety**: This function opens an exec channel on the given handle.
+/// Some non-compliant servers (e.g. CLOUDBILITY-4.14) close the TCP
+/// connection without sending `CHANNEL_OPEN_FAILURE`, killing the entire
+/// transport.  Callers must be prepared for the transport to die after
+/// calling this function.
+pub(super) async fn detect_shell_type(handle: &mut client::Handle<SshHandler>) -> Option<ShellKind> {
     let fut = async {
         let mut ch = handle.channel_open_session().await.ok()?;
         ch.exec(
@@ -194,22 +200,22 @@ async fn install_remote_shell_integration(
         .map(|_| ())
 }
 
-/// Opens a PTY shell channel and detects the remote shell type.
+/// Opens a PTY shell channel and, if shell integration is enabled and a shell
+/// type was detected, prepares the OSC 7 injection script.
 ///
-/// Returns `(channel, Option<injection_script>, ready_marker)`.
 /// The injection script is **not** sent here — the IO loop defers it until
 /// the shell has produced its initial output (banner / MOTD) so that the
 /// welcome text is not swallowed.
 ///
-/// When `supports_exec` is false (e.g. non-OpenSSH servers), shell detection
-/// and integration are skipped because russh has known transport bugs that
-/// can drop the connection when a second channel is opened on these servers.
+/// `detected_shell` should be `Some(kind)` only when shell detection was
+/// performed successfully on a separate probe (which may have used an exec
+/// channel on a prior connection).  When `None`, OSC 7 injection is skipped.
 pub(super) async fn open_shell_channel(
     handle: &mut client::Handle<SshHandler>,
     session_id: &str,
     x11_fake_cookie_hex: Option<&str>,
     cwd_follow_mode: SftpCwdFollowMode,
-    supports_exec: bool,
+    detected_shell: Option<ShellKind>,
 ) -> AppResult<(
     russh::Channel<client::Msg>,
     Option<String>,
@@ -217,11 +223,7 @@ pub(super) async fn open_shell_channel(
     Option<ShellKind>,
     Option<String>,
 )> {
-    // Open the shell channel FIRST, before any exec channels.
-    // CLOUDBILITY-4.14 (confirmed via logs) closes the TCP connection when
-    // a second channel is opened, causing russh to receive UnexpectedEof.
-    // By opening the shell channel first, we ensure the terminal works even
-    // if shell detection is later skipped.
+    // Open the shell channel.
     let channel = handle
         .channel_open_session()
         .await
@@ -254,86 +256,68 @@ pub(super) async fn open_shell_channel(
 
     let ready_marker = osc::build_ready_marker(session_id);
 
-    let mut detected_shell = None;
-    let injection_script = match cwd_follow_mode {
-        SftpCwdFollowMode::Off => {
+    // Build the injection script based on the pre-detected shell type.
+    // Shell detection (which requires an exec channel) is done BEFORE opening
+    // the shell channel, so that if the server kills the transport during exec
+    // probe, we can reconnect and open a shell without exec.
+    let injection_script = match (cwd_follow_mode.clone(), detected_shell) {
+        (SftpCwdFollowMode::Off, _) => {
             tracing::debug!(
                 session_id = %session_id,
                 "SSH shell integration disabled by connection settings"
             );
             None
         }
-        SftpCwdFollowMode::ShellIntegration | SftpCwdFollowMode::RcFile => {
-            if !supports_exec {
-                tracing::info!(
-                    session_id = %session_id,
-                    "Skipping shell detection (non-OpenSSH server — exec channels disabled to avoid russh transport bug) — OSC 7 injection will not be available"
-                );
-                None
-            } else {
-                tracing::info!(
-                    session_id = %session_id,
-                    "About to call detect_shell_type — this opens an exec channel on the shell's SSH connection"
-                );
-                match detect_shell_type(handle).await {
-                    Some(shell_kind) => {
-                        tracing::info!(
-                            session_id = %session_id,
-                            shell = ?shell_kind,
-                            "detect_shell_type succeeded — exec channel worked"
-                        );
-                        detected_shell = Some(shell_kind);
-                        let script = if cwd_follow_mode == SftpCwdFollowMode::RcFile {
-                            match install_remote_shell_integration(handle, shell_kind).await {
-                                Ok(()) => {
-                                    tracing::debug!(
-                                        session_id = %session_id,
-                                        shell = ?shell_kind,
-                                        "Remote shell integration files are installed"
-                                    );
-                                    osc::activation_script(shell_kind, &ready_marker)
-                                }
-                                Err(error) => {
-                                    tracing::warn!(
-                                        session_id = %session_id,
-                                        shell = ?shell_kind,
-                                        %error,
-                                        "Failed to install remote shell integration files; falling back to session injection"
-                                    );
-                                    osc::injection_script(shell_kind, &ready_marker)
-                                }
-                            }
-                        } else {
-                            osc::injection_script(shell_kind, &ready_marker)
-                        };
-                        if script.is_some() {
-                            tracing::debug!(
-                                session_id = %session_id,
-                                shell = ?shell_kind,
-                                "Will inject OSC 7 hook after initial output"
-                            );
-                        } else {
-                            tracing::debug!(
-                                session_id = %session_id,
-                                shell = ?shell_kind,
-                                "Shell detected but no injection script available — skipping"
-                            );
-                        }
-                        script
-                    }
-                    None => {
-                        tracing::info!(
-                            session_id = %session_id,
-                            "detect_shell_type returned None — exec channel may have failed or produced no output"
-                        );
+        (SftpCwdFollowMode::ShellIntegration | SftpCwdFollowMode::RcFile, None) => {
+            tracing::info!(
+                session_id = %session_id,
+                "No shell type detected — OSC 7 injection will not be available"
+            );
+            None
+        }
+        (SftpCwdFollowMode::ShellIntegration | SftpCwdFollowMode::RcFile, Some(shell_kind)) => {
+            tracing::info!(
+                session_id = %session_id,
+                shell = ?shell_kind,
+                "Building OSC 7 injection script for detected shell"
+            );
+            let script = if cwd_follow_mode == SftpCwdFollowMode::RcFile {
+                match install_remote_shell_integration(handle, shell_kind).await {
+                    Ok(()) => {
                         tracing::debug!(
                             session_id = %session_id,
-                            "Shell detection returned no output — skipping OSC 7 injection"
+                            shell = ?shell_kind,
+                            "Remote shell integration files are installed"
                         );
-                        None
+                        osc::activation_script(shell_kind, &ready_marker)
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            session_id = %session_id,
+                            shell = ?shell_kind,
+                            %error,
+                            "Failed to install remote shell integration files; falling back to session injection"
+                        );
+                        osc::injection_script(shell_kind, &ready_marker)
                     }
                 }
+            } else {
+                osc::injection_script(shell_kind, &ready_marker)
+            };
+            if script.is_some() {
+                tracing::debug!(
+                    session_id = %session_id,
+                    shell = ?shell_kind,
+                    "Will inject OSC 7 hook after initial output"
+                );
+            } else {
+                tracing::debug!(
+                    session_id = %session_id,
+                    shell = ?shell_kind,
+                    "Shell detected but no injection script available — skipping"
+                );
             }
+            script
         }
     };
 

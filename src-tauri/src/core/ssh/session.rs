@@ -3,17 +3,20 @@ use super::client::{
     SshConfig, SshConnectionHandles, SshHandle, SshHandler, SshRawHandle, SshStartupCommand,
     build_client_config, connect_via_stream, connect_with_proxy,
 };
-use super::io::{open_shell_channel, ssh_io_loop};
+use super::io::{detect_shell_type, open_shell_channel, ssh_io_loop};
+use super::osc::ShellKind;
 use crate::config::AiExecutionProfile;
 use crate::core::{
     SessionCommand, SessionHandle, SessionInfo, SessionManager, SessionType, SharedCwd,
 };
 use crate::error::{AppError, AppResult};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, RwLock};
+use tokio::time::Duration;
 
 async fn create_authenticated_connection(
     app: &AppHandle,
@@ -217,6 +220,78 @@ pub async fn create_ssh_session(
     .await
 }
 
+/// Process-level cache recording whether a given `host:port` supports opening
+/// a second SSH channel (exec) alongside the shell channel.
+///
+/// Non-compliant servers like CLOUDBILITY-4.14 close the TCP connection
+/// without sending `CHANNEL_OPEN_FAILURE`, violating RFC 4254 §5.1.
+/// Once we discover a server is non-compliant, we skip the exec probe on
+/// subsequent connections to avoid the double-connect penalty.
+static EXEC_SUPPORT_CACHE: std::sync::LazyLock<RwLock<HashMap<String, bool>>> =
+    std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// Builds the cache key for a given host and port.
+fn exec_cache_key(host: &str, port: u16) -> String {
+    format!("{host}:{port}")
+}
+
+/// Reads the cached exec-support state for `host:port`.
+///
+/// Returns `Some(true)` if the server is known to support exec channels,
+/// `Some(false)` if it is known to NOT support them, or `None` if unknown.
+async fn get_cached_exec_support(host: &str, port: u16) -> Option<bool> {
+    EXEC_SUPPORT_CACHE
+        .read()
+        .await
+        .get(&exec_cache_key(host, port))
+        .copied()
+}
+
+/// Records the exec-support state for `host:port` in the cache.
+async fn set_cached_exec_support(host: &str, port: u16, supported: bool) {
+    EXEC_SUPPORT_CACHE
+        .write()
+        .await
+        .insert(exec_cache_key(host, port), supported);
+}
+
+/// Timeout for the exec channel probe.  3 seconds is enough for most servers
+/// to respond to `channel_open_session`, while not delaying session creation
+/// excessively for non-compliant servers that will need a reconnect.
+const EXEC_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Probes whether the SSH transport supports opening a second channel (exec)
+/// alongside the shell channel.
+///
+/// This function opens a channel on the given handle and immediately closes
+/// it.  If the server kills the transport (e.g. CLOUDBILITY-4.14), the
+/// handle will be dead after this call — callers must be prepared to create
+/// a new connection.
+///
+/// Returns `Ok(Some(shell_kind))` if the probe succeeded and detected a shell.
+/// Returns `Ok(None)` if the probe succeeded but no shell was detected.
+/// Returns `Err(())` if the probe failed (transport dead or timeout).
+async fn probe_exec_channel(
+    handle: &mut russh::client::Handle<SshHandler>,
+) -> Result<Option<ShellKind>, ()> {
+    tracing::info!("Probing exec channel support — opening a temporary channel");
+    let result = tokio::time::timeout(EXEC_PROBE_TIMEOUT, detect_shell_type(handle)).await;
+    match result {
+        Ok(Some(kind)) => {
+            tracing::info!(shell = ?kind, "Exec probe succeeded — server supports multiple channels");
+            Ok(Some(kind))
+        }
+        Ok(None) => {
+            tracing::info!("Exec probe completed but no shell type detected");
+            Ok(None)
+        }
+        Err(_) => {
+            tracing::warn!("Exec probe timed out — server may not support multiple channels");
+            Err(())
+        }
+    }
+}
+
 async fn create_ssh_session_inner(
     app: AppHandle,
     manager: Arc<SessionManager>,
@@ -241,56 +316,233 @@ async fn create_ssh_session_inner(
     } else {
         None
     };
-    let (ssh_connection, x11_rx, server_version) =
-        create_authenticated_connection(&app, &config).await?;
-    let handle_mtx = ssh_connection.target_handle();
-    let mut handle = handle_mtx.lock().await;
 
-    // Determine whether to attempt shell detection (which opens an exec
-    // channel on the shell's SSH connection).
+    // ──────────────────────────────────────────────────────────────────
+    // Probe-then-Reconnect strategy for exec channel support.
     //
-    // CONFIRMED ROOT CAUSE (via diagnostic logs, 2026-07-14):
+    // Some non-compliant SSH servers (e.g. CLOUDBILITY-4.14) close the TCP
+    // connection without sending SSH_MSG_CHANNEL_OPEN_FAILURE when a second
+    // channel is opened, violating RFC 4254 §5.1.  This kills the entire
+    // transport including the shell channel.
     //
-    // The user's server on port 8022 is CLOUDBILITY-4.14, not dropbear.
-    // When russh opens a second channel (exec) on the CLOUDBILITY server,
-    // the server closes the TCP connection WITHOUT sending
-    // SSH_MSG_CHANNEL_OPEN_FAILURE or SSH_MSG_DISCONNECT.
+    // Instead of a whitelist based on server version strings, we probe the
+    // server's behaviour at runtime:
     //
-    // russh's cipher::read receives UnexpectedEof from read_exact, which
-    // propagates to run_inner and kills the ENTIRE transport — including
-    // the shell channel.  This is why the terminal dies.
+    //  1. Connect + authenticate.
+    //  2. If shell integration is disabled (Off), skip the probe entirely.
+    //  3. If the server is cached as "unsupported", skip the probe.
+    //  4. Otherwise, try opening an exec channel with a 3s timeout.
+    //     - Success → detect shell type → reuse this connection for shell.
+    //     - Failure → the transport is dead.  Reconnect and open shell only.
+    //  5. Cache the result so subsequent connections skip the probe.
     //
-    // CLOUDBILITY violates RFC 4254 §5.1, which requires servers to respond
-    // with SSH_MSG_CHANNEL_OPEN_CONFIRMATION or SSH_MSG_CHANNEL_OPEN_FAILURE.
-    //
-    // By contrast, OpenSSH servers handle exec channels correctly.
-    // Until CLOUDBILITY (and similar non-compliant servers) fix their
-    // implementation, we only enable exec channels for OpenSSH.
-    let supports_exec = {
-        let sv = server_version.lock().ok().and_then(|s| s.clone());
-        match sv {
-            Some(v) => {
-                let v = v.to_lowercase();
-                // Only attempt exec channels for known-good OpenSSH servers.
-                // Confirmed via diagnostic logs: CLOUDBILITY-4.14 closes the
-                // TCP connection without sending CHANNEL_OPEN_FAILURE or
-                // DISCONNECT when a second channel is opened, causing russh
-                // to receive UnexpectedEof and killing the entire transport.
-                v.contains("openssh")
+    // This gives compliant servers (OpenSSH, Dropbear, etc.) zero overhead
+    // while non-compliant servers only pay a one-time reconnect penalty.
+    // ──────────────────────────────────────────────────────────────────
+
+    let needs_probe = config.sftp.cwd_follow_mode != crate::config::SftpCwdFollowMode::Off;
+
+    // Check cache first — if we already know this server doesn't support
+    // exec channels, skip the probe and go straight to shell-only mode.
+    let cached = if needs_probe {
+        get_cached_exec_support(&config.host, config.port).await
+    } else {
+        None
+    };
+
+    let (ssh_connection, x11_rx, detected_shell) = if !needs_probe || cached == Some(false) {
+        // No probe needed — open shell channel directly.
+        if needs_probe {
+            tracing::info!(
+                host = %config.host,
+                port = config.port,
+                "Skipping exec probe — server is cached as non-compliant"
+            );
+        }
+        let (conn, x11_rx, _sv) = create_authenticated_connection(&app, &config).await?;
+        (conn, x11_rx, None)
+    } else {
+        // Connect and probe.
+        let (conn, x11_rx, _sv) = create_authenticated_connection(&app, &config).await?;
+        let handle_mtx = conn.target_handle();
+        let mut probe_handle = handle_mtx.lock().await;
+
+        let probe_result = probe_exec_channel(&mut probe_handle).await;
+        drop(probe_handle);
+
+        match probe_result {
+            Ok(Some(shell_kind)) => {
+                // Exec channel works AND we got data back — transport is
+                // confirmed alive.  Reuse this connection for the shell.
+                set_cached_exec_support(&config.host, config.port, true).await;
+                tracing::info!(
+                    host = %config.host,
+                    port = config.port,
+                    "Exec probe succeeded — will use this connection for shell with OSC 7"
+                );
+                (conn, x11_rx, Some(shell_kind))
             }
-            None => false, // unknown — skip to be safe
+            Ok(None) => {
+                // Exec channel returned no output.  This is ambiguous:
+                //  - JumpServer/koko: exec works but shell is custom → transport alive
+                //  - CLOUDBILITY: exec channel kills transport → transport dead
+                // We'll find out when we try to open the shell channel below.
+                tracing::info!(
+                    host = %config.host,
+                    port = config.port,
+                    "Exec probe returned no output — transport status unknown, will verify on shell open"
+                );
+                (conn, x11_rx, None)
+            }
+            Err(()) => {
+                // Probe timed out — transport may be dead or just slow.
+                // Reconnect and open shell without detection.
+                set_cached_exec_support(&config.host, config.port, false).await;
+                tracing::info!(
+                    host = %config.host,
+                    port = config.port,
+                    "Exec probe timed out — reconnecting for shell-only session"
+                );
+                drop(conn);
+                drop(x11_rx);
+                let (new_conn, new_x11_rx, _sv) =
+                    create_authenticated_connection(&app, &config).await?;
+                (new_conn, new_x11_rx, None)
+            }
         }
     };
 
+    // Try opening the shell channel.  If the transport died during the probe
+    // (ambiguous Ok(None) case for CLOUDBILITY), this will fail.  We catch
+    // that, cache the server as non-compliant, reconnect, and retry.
+    let handle_mtx = ssh_connection.target_handle();
+    let mut handle = handle_mtx.lock().await;
+
     let (channel, injection_script, ready_marker, detected_shell, initial_notice) =
-        open_shell_channel(
+        match open_shell_channel(
             &mut handle,
             &session_id,
             x11_config.as_ref().map(|cfg| cfg.fake_cookie_hex.as_str()),
             config.sftp.cwd_follow_mode.clone(),
-            supports_exec,
+            detected_shell,
         )
-        .await?;
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                // Only attempt reconnect if we probed and the result was
+                // ambiguous (Ok(None)).  In all other cases this is a real
+                // error.
+                if cached.is_some() || !needs_probe {
+                    return Err(error);
+                }
+
+                tracing::info!(
+                    host = %config.host,
+                    port = config.port,
+                    error = %error,
+                    "Shell channel failed after probe — transport died, reconnecting without exec"
+                );
+                set_cached_exec_support(&config.host, config.port, false).await;
+                drop(handle);
+                drop(ssh_connection);
+
+                // Reconnect and open shell without detection.
+                let (new_conn, _new_x11_rx, _sv) =
+                    create_authenticated_connection(&app, &config).await?;
+                let new_handle_mtx = new_conn.target_handle();
+                let mut new_handle = new_handle_mtx.lock().await;
+                let result = open_shell_channel(
+                    &mut new_handle,
+                    &session_id,
+                    x11_config.as_ref().map(|cfg| cfg.fake_cookie_hex.as_str()),
+                    config.sftp.cwd_follow_mode.clone(),
+                    None,
+                )
+                .await?;
+
+                // Update ssh_connection for the rest of the function.
+                // We can't reassign the moved variable, so we return early
+                // with the session fully assembled.
+                drop(new_handle);
+                let (channel, injection_script, ready_marker, detected_shell, initial_notice) =
+                    result;
+                let injection_active = injection_script.is_some();
+
+                let session_info = SessionInfo {
+                    id: session_id.clone(),
+                    name: config.name.clone(),
+                    session_type: SessionType::SSH,
+                    connected: true,
+                    owner_window_label,
+                    ai_execution_profile: AiExecutionProfile::Posix,
+                    injection_active,
+                    remote_file_browser_enabled: config.sftp.enabled,
+                };
+
+                let cwd: SharedCwd = Arc::new(tokio::sync::Mutex::new(None));
+                let ssh_config_arc: Arc<dyn std::any::Any + Send + Sync> =
+                    Arc::new(config.clone());
+                let ssh_handle_arc: Arc<dyn std::any::Any + Send + Sync> = new_conn.clone();
+                let output_control_tx = cmd_tx.clone();
+
+                let session_handle = SessionHandle {
+                    info: session_info,
+                    cmd_tx,
+                    ssh_config: Some(ssh_config_arc),
+                    ssh_handle: Some(ssh_handle_arc),
+                    cwd: cwd.clone(),
+                    remote_fs: None,
+                    aux_exec_handle: Default::default(),
+                };
+                manager.add_session(session_handle).await;
+
+                if let Some(ref conn_id) = connection_id {
+                    if let Some(tunnel_mgr) = app.try_state::<Arc<super::TunnelManager>>() {
+                        let tunnel_manager = tunnel_mgr.inner().clone();
+                        let connection_id = conn_id.clone();
+                        let app_handle = app.clone();
+                        tokio::spawn(async move {
+                            tunnel_manager
+                                .auto_open_for_connection(&app_handle, &connection_id)
+                                .await;
+                        });
+                    }
+                }
+
+                let io_session_id = session_id.clone();
+                let io_manager = manager.clone();
+                let io_handle = new_conn.clone();
+                let io_connection_id = connection_id.clone();
+                let post_login = config.post_login.clone();
+                let startup_command = startup_command.clone();
+                let backspace_mode = config.backspace_mode.clone();
+                tokio::spawn(async move {
+                    ssh_io_loop(
+                        app,
+                        io_session_id,
+                        io_manager,
+                        channel,
+                        io_handle,
+                        cmd_rx,
+                        output_control_tx,
+                        cwd,
+                        io_connection_id,
+                        injection_script,
+                        ready_marker,
+                        detected_shell,
+                        post_login,
+                        startup_command,
+                        backspace_mode,
+                        initial_notice,
+                    )
+                    .await;
+                });
+
+                tracing::info!(session_id = %session_id, "SSH session created (after reconnect)");
+                return Ok(session_id);
+            }
+        };
     drop(handle);
     let injection_active = injection_script.is_some();
 
@@ -441,16 +693,21 @@ pub async fn create_multiplexed_ssh_session(
 
     let handle_mtx = ssh_connection.target_handle();
     let mut handle = handle_mtx.lock().await;
-    // Multiplexed sessions reuse an existing connection, so the server
-    // already supports multiple channels (otherwise the first session
-    // would have failed).  Pass true to enable shell detection.
+    // Multiplexed sessions reuse an existing connection, so we can safely
+    // probe exec channels — the server already supports multiple channels
+    // (otherwise the first session would have failed).
+    let detected_shell = if config.sftp.cwd_follow_mode != crate::config::SftpCwdFollowMode::Off {
+        detect_shell_type(&mut handle).await
+    } else {
+        None
+    };
     let (channel, injection_script, ready_marker, detected_shell, initial_notice) =
         open_shell_channel(
             &mut handle,
             &session_id,
             None,
             config.sftp.cwd_follow_mode.clone(),
-            true,
+            detected_shell,
         )
         .await?;
     drop(handle);

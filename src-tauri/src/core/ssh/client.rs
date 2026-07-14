@@ -754,22 +754,13 @@ impl client::Handler for SshHandler {
         names: &russh::Names,
         session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        // Capture the server's SSH version string for later use
-        // (e.g. deciding whether exec channels are safe).
+        // Capture the server's SSH version string for logging purposes.
         let remote_id = session.remote_sshid();
         if let Ok(v) = std::str::from_utf8(remote_id) {
-            let v_lower = v.to_lowercase();
-            // Exec channels are enabled only for OpenSSH servers.
-            // russh has known transport bugs (e.g. compression desync)
-            // that can drop the transport on non-OpenSSH servers when a
-            // second channel is opened.  This is a client-side workaround,
-            // not a server limitation — dropbear itself supports 1000 channels.
-            let supports_exec = v_lower.contains("openssh");
             tracing::info!(
                 host = %self.host,
                 port = self.port,
                 server_version = %v,
-                supports_exec = supports_exec,
                 "SSH server version identified"
             );
             self.set_server_version(v.to_string());

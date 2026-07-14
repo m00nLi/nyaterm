@@ -31,6 +31,8 @@ use tokio::sync::RwLock;
 /// operations.  This avoids opening channels on the shell's SSH connection,
 /// which kills the transport on non-compliant servers like CLOUDBILITY-4.14
 /// that close the TCP connection when a second channel is opened.
+/// The shell session uses a probe-then-reconnect strategy to detect this
+/// at runtime, but SFTP uses an independent connection for isolation.
 struct SftpConnectionInfo {
     /// The live `SshConfig` cloned from the session — used to create a
     /// fresh authenticated SSH connection that matches the session's
