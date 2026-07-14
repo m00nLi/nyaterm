@@ -220,6 +220,9 @@ pub struct SshHandler {
     port: u16,
     owner_window_label: Option<String>,
     x11_tx: Option<mpsc::UnboundedSender<super::x11_forwarding::X11ChannelOpen>>,
+    /// Shared slot for the SSH server version string, set during kex_done.
+    /// The connection code reads this after authentication completes.
+    pub server_version: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl SshHandler {
@@ -235,6 +238,7 @@ impl SshHandler {
             port,
             owner_window_label,
             x11_tx: None,
+            server_version: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -244,6 +248,29 @@ impl SshHandler {
     ) -> Self {
         self.x11_tx = Some(x11_tx);
         self
+    }
+
+    /// Set the SSH server version string (called during kex_done).
+    pub fn set_server_version(&self, version: String) {
+        tracing::debug!(
+            host = %self.host,
+            port = self.port,
+            server_version = %version,
+            "SSH server version identified"
+        );
+        if let Ok(mut slot) = self.server_version.lock() {
+            *slot = Some(version);
+        }
+    }
+
+    /// Returns true if the server is known to support exec channels.
+    /// Returns false for dropbear/Termux.  Returns true when the server
+    /// version is unknown (err on the side of trying).
+    pub fn supports_exec_channels(&self) -> bool {
+        match self.server_version.lock().ok().as_deref().and_then(|s| s.as_ref()) {
+            Some(v) => !v.to_lowercase().contains("dropbear"),
+            None => true,
+        }
     }
 
     fn append_known_host(&self, host_entry: &str) {
@@ -741,8 +768,15 @@ impl client::Handler for SshHandler {
         &mut self,
         _shared_secret: Option<&[u8]>,
         names: &russh::Names,
-        _session: &mut client::Session,
+        session: &mut client::Session,
     ) -> Result<(), Self::Error> {
+        // Capture the server's SSH version string for later use
+        // (e.g. deciding whether exec channels are safe).
+        let remote_id = session.remote_sshid();
+        if let Ok(v) = std::str::from_utf8(remote_id) {
+            self.set_server_version(v.to_string());
+        }
+
         tracing::debug!(
             host = %self.host,
             port = self.port,

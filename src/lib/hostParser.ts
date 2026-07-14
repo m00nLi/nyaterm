@@ -61,7 +61,7 @@ function parseHostPort(target: string): { host: string; port: number | null } {
     if (end === -1) {
       return { host: target, port: null };
     }
-    const host = target.slice(0, end + 1); // keep brackets
+    const host = target.slice(1, end); // strip brackets — SSH connector expects bare IPv6
     const rest = target.slice(end + 1);
     if (rest.startsWith(":")) {
       const port = Number(rest.slice(1));

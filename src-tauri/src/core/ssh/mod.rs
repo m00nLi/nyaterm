@@ -18,5 +18,5 @@ pub(crate) use client::{
     SshAuth, SshConfig, SshConnectionHandles, SshHandle, SshRawHandle, SshStartupCommand,
     validate_ssh_algorithm_preferences,
 };
-pub use session::{create_multiplexed_ssh_session, create_ssh_handle, create_ssh_session};
+pub use session::{create_multiplexed_ssh_session, create_ssh_handle, create_ssh_handle_from_config, create_ssh_session};
 pub(crate) use tunnel::TunnelManager;

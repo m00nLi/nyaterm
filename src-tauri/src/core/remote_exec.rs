@@ -53,13 +53,16 @@ pub async fn exec_ssh_session_command_with_stdin(
 
 /// Returns an independent SSH handle for the session, creating one if needed.
 ///
+/// Uses the live session config (not the saved connection) to ensure the
+/// auxiliary connection targets the same host/user as the terminal.
+///
 /// Falls back to the session's shared handle when a new connection cannot be
-/// established (e.g. temporary sessions without a connection_id).
+/// established (e.g. temporary sessions without a config).
 async fn get_or_create_independent_handle(
     manager: &Arc<SessionManager>,
     session_id: &str,
 ) -> AppResult<Arc<SshConnectionHandles>> {
-    let (connection_id, shared_handle) = {
+    let (ssh_config, shared_handle) = {
         let sessions = manager.sessions.lock().await;
         let session = sessions
             .get(session_id)
@@ -73,17 +76,17 @@ async fn get_or_create_independent_handle(
             .downcast::<SshConnectionHandles>()
             .map_err(|_| AppError::Config("Failed to get SSH handle".to_string()))?;
 
-        let connection_id = session
+        let ssh_config = session
             .ssh_config
             .as_ref()
             .and_then(|cfg| cfg.downcast_ref::<crate::core::ssh::SshConfig>())
-            .and_then(|cfg| cfg.connection_id.clone());
+            .cloned();
 
-        (connection_id, shared_handle)
+        (ssh_config, shared_handle)
     };
 
-    if let (Some(conn_id), Some(app)) = (&connection_id, manager.app()) {
-        match crate::core::ssh::create_ssh_handle(&app, conn_id).await {
+    if let (Some(config), Some(app)) = (&ssh_config, manager.app()) {
+        match crate::core::ssh::create_ssh_handle_from_config(&app, config).await {
             Ok(handle) => {
                 tracing::info!(
                     session_id,

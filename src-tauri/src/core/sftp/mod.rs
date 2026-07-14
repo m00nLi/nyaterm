@@ -32,9 +32,10 @@ use tokio::sync::RwLock;
 /// which can kill the entire transport on servers that don't support
 /// multiple channels (e.g. dropbear/Termux on port 8022).
 struct SftpConnectionInfo {
-    /// Saved-connection ID — used to load credentials and create a fresh
-    /// authenticated SSH connection via `create_ssh_handle`.
-    connection_id: Option<String>,
+    /// The live `SshConfig` cloned from the session — used to create a
+    /// fresh authenticated SSH connection that matches the session's
+    /// current host/user/credentials (not a potentially-stale saved config).
+    ssh_config: Option<crate::core::ssh::SshConfig>,
     /// Fallback: the existing shared SSH handle (used when connection_id
     /// is not available, e.g. for temporary sessions).
     shared_handle: Arc<SshConnectionHandles>,
@@ -227,9 +228,9 @@ async fn get_ssh_info(
         .downcast::<SshConnectionHandles>()
         .map_err(|_| AppError::Config("Failed to get SSH handle".to_string()))?;
 
-    let (connection_id, host, port, username) = if let Some(ref cfg_any) = session.ssh_config {
+    let (ssh_config, host, port, username) = if let Some(ref cfg_any) = session.ssh_config {
         if let Some(cfg) = cfg_any.downcast_ref::<crate::core::ssh::SshConfig>() {
-            (cfg.connection_id.clone(), cfg.host.clone(), cfg.port, cfg.username.clone())
+            (Some(cfg.clone()), cfg.host.clone(), cfg.port, cfg.username.clone())
         } else {
             (None, "unknown".to_string(), 22, "unknown".to_string())
         }
@@ -238,7 +239,7 @@ async fn get_ssh_info(
     };
 
     Ok(SftpConnectionInfo {
-        connection_id,
+        ssh_config,
         shared_handle,
         host,
         port,
@@ -272,8 +273,12 @@ async fn get_or_create_auto_fs(
     // the same connection (e.g. dropbear/Termux on port 8022).  If we open
     // a second channel on the shell's connection, the server may drop the
     // entire transport, killing the terminal session.
-    let ssh_handle = if let (Some(conn_id), Some(app)) = (&info.connection_id, manager.app()) {
-        match crate::core::ssh::create_ssh_handle(&app, conn_id).await {
+    //
+    // We use the live session config (not the saved connection) so that
+    // SFTP always targets the same host/user as the terminal, even if the
+    // user edits the saved connection while the session is open.
+    let ssh_handle = if let (Some(ref config), Some(app)) = (&info.ssh_config, manager.app()) {
+        match crate::core::ssh::create_ssh_handle_from_config(&app, config).await {
             Ok(handle) => {
                 tracing::info!(
                     session_id,
@@ -292,8 +297,8 @@ async fn get_or_create_auto_fs(
             }
         }
     } else {
-        // No connection_id (temporary session) or no app handle — fall back
-        // to the shared connection.
+        // No live config (shouldn't happen for SSH sessions) or no app
+        // handle — fall back to the shared connection.
         info.shared_handle
     };
 

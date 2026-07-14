@@ -21,6 +21,7 @@ async fn create_authenticated_connection(
 ) -> AppResult<(
     SshHandle,
     Option<mpsc::UnboundedReceiver<super::x11_forwarding::X11ChannelOpen>>,
+    Arc<std::sync::Mutex<Option<String>>>,
 )> {
     let (x11_tx, x11_rx) = if config.x11_forwarding {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -29,10 +30,12 @@ async fn create_authenticated_connection(
         (None, None)
     };
 
-    let (target_handle, jumps) = connect_authenticated_chain(app, config, x11_tx).await?;
+    let (target_handle, jumps, server_version) =
+        connect_authenticated_chain(app, config, x11_tx).await?;
     Ok((
         Arc::new(SshConnectionHandles::new(target_handle, jumps)),
         x11_rx,
+        server_version,
     ))
 }
 
@@ -40,7 +43,7 @@ async fn connect_authenticated_chain(
     app: &AppHandle,
     config: &SshConfig,
     x11_tx: Option<mpsc::UnboundedSender<super::x11_forwarding::X11ChannelOpen>>,
-) -> AppResult<(SshRawHandle, Vec<SshRawHandle>)> {
+) -> AppResult<(SshRawHandle, Vec<SshRawHandle>, Arc<std::sync::Mutex<Option<String>>>)> {
     connect_authenticated_chain_boxed(app, config, x11_tx).await
 }
 
@@ -48,7 +51,7 @@ fn connect_authenticated_chain_boxed<'a>(
     app: &'a AppHandle,
     config: &'a SshConfig,
     x11_tx: Option<mpsc::UnboundedSender<super::x11_forwarding::X11ChannelOpen>>,
-) -> Pin<Box<dyn Future<Output = AppResult<(SshRawHandle, Vec<SshRawHandle>)>> + Send + 'a>> {
+) -> Pin<Box<dyn Future<Output = AppResult<(SshRawHandle, Vec<SshRawHandle>, Arc<std::sync::Mutex<Option<String>>>)>> + Send + 'a>> {
     Box::pin(async move {
         if let Some(jump_config) = config.proxy_jump.as_deref() {
             tracing::info!(
@@ -59,7 +62,7 @@ fn connect_authenticated_chain_boxed<'a>(
                 "Creating SSH connection via ProxyJump"
             );
 
-            let (jump_handle, mut jumps) =
+            let (jump_handle, mut jumps, _) =
                 connect_authenticated_chain(app, jump_config, None).await?;
             let channel = {
                 let jump = jump_handle.lock().await;
@@ -86,6 +89,7 @@ fn connect_authenticated_chain_boxed<'a>(
             if let Some(tx) = x11_tx {
                 target_handler = target_handler.with_x11_sender(tx);
             }
+            let server_version = target_handler.server_version.clone();
             let ssh_client_config = Arc::new(build_client_config(app, config)?);
             let mut target_handle =
                 connect_via_stream(channel.into_stream(), ssh_client_config, target_handler)
@@ -106,7 +110,7 @@ fn connect_authenticated_chain_boxed<'a>(
 
             jumps.push(jump_handle);
             let target_handle: SshRawHandle = Arc::new(tokio::sync::Mutex::new(target_handle));
-            return Ok((target_handle, jumps));
+            return Ok((target_handle, jumps, server_version));
         }
 
         let mut handler = SshHandler::new(
@@ -118,6 +122,7 @@ fn connect_authenticated_chain_boxed<'a>(
         if let Some(tx) = x11_tx {
             handler = handler.with_x11_sender(tx);
         }
+        let server_version = handler.server_version.clone();
         let ssh_client_config = Arc::new(build_client_config(app, config)?);
         let mut handle = connect_with_proxy(config, ssh_client_config, handler).await?;
         authenticate_handle(
@@ -135,7 +140,7 @@ fn connect_authenticated_chain_boxed<'a>(
         );
 
         let handle: SshRawHandle = Arc::new(tokio::sync::Mutex::new(handle));
-        Ok((handle, Vec::new()))
+        Ok((handle, Vec::new(), server_version))
     })
 }
 
@@ -147,15 +152,38 @@ fn set_owner_window_label(config: &mut SshConfig, owner_window_label: Option<Str
 }
 
 /// Creates an authenticated SSH handle for a saved connection without opening a PTY/shell.
-/// Used by tunnels to establish their own independent SSH connections.
+/// Used by tunnels and SFTP/remote-exec to establish their own independent SSH connections.
+///
+/// **Note:** This reloads the saved connection by ID.  If the user edits the saved
+/// connection while a session is open, this will use the *edited* config, not the
+/// live session config.  See [`create_ssh_handle_from_config`] for the safer alternative.
 pub async fn create_ssh_handle(app: &AppHandle, connection_id: &str) -> AppResult<SshHandle> {
     let ssh_config = load_saved_ssh_config(app, connection_id)?;
-    let (handle, _x11_rx) = create_authenticated_connection(app, &ssh_config).await?;
+    let (handle, _x11_rx, _server_version) = create_authenticated_connection(app, &ssh_config).await?;
 
     tracing::info!(
         host = %ssh_config.host,
         port = ssh_config.port,
         "Tunnel SSH handle created"
+    );
+
+    Ok(handle)
+}
+
+/// Creates an authenticated SSH handle from a live `SshConfig`, without reloading
+/// from saved connections.  This is the preferred function for SFTP/remote-exec
+/// auxiliary connections, because it uses the session's *current* config rather
+/// than a potentially-stale saved connection.
+pub async fn create_ssh_handle_from_config(
+    app: &AppHandle,
+    config: &SshConfig,
+) -> AppResult<SshHandle> {
+    let (handle, _x11_rx, _server_version) = create_authenticated_connection(app, config).await?;
+
+    tracing::info!(
+        host = %config.host,
+        port = config.port,
+        "Independent SSH handle created from live config"
     );
 
     Ok(handle)
@@ -213,9 +241,22 @@ async fn create_ssh_session_inner(
     } else {
         None
     };
-    let (ssh_connection, x11_rx) = create_authenticated_connection(&app, &config).await?;
+    let (ssh_connection, x11_rx, server_version) =
+        create_authenticated_connection(&app, &config).await?;
     let handle_mtx = ssh_connection.target_handle();
     let mut handle = handle_mtx.lock().await;
+
+    // Determine whether the server supports exec channels by checking
+    // the SSH server version string captured during key exchange.
+    // dropbear/Termux servers don't support exec channels and will drop
+    // the entire transport if we try to open one.
+    let supports_exec = {
+        let sv = server_version.lock().ok().and_then(|s| s.clone());
+        match sv {
+            Some(v) => !v.to_lowercase().contains("dropbear"),
+            None => true, // unknown — assume it supports exec
+        }
+    };
 
     let (channel, injection_script, ready_marker, detected_shell, initial_notice) =
         open_shell_channel(
@@ -223,6 +264,7 @@ async fn create_ssh_session_inner(
             &session_id,
             x11_config.as_ref().map(|cfg| cfg.fake_cookie_hex.as_str()),
             config.sftp.cwd_follow_mode.clone(),
+            supports_exec,
         )
         .await?;
     drop(handle);
