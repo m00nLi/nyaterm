@@ -252,12 +252,6 @@ impl SshHandler {
 
     /// Set the SSH server version string (called during kex_done).
     pub fn set_server_version(&self, version: String) {
-        tracing::debug!(
-            host = %self.host,
-            port = self.port,
-            server_version = %version,
-            "SSH server version identified"
-        );
         if let Ok(mut slot) = self.server_version.lock() {
             *slot = Some(version);
         }
@@ -774,6 +768,15 @@ impl client::Handler for SshHandler {
         // (e.g. deciding whether exec channels are safe).
         let remote_id = session.remote_sshid();
         if let Ok(v) = std::str::from_utf8(remote_id) {
+            let is_dropbear = v.to_lowercase().contains("dropbear");
+            tracing::info!(
+                host = %self.host,
+                port = self.port,
+                server_version = %v,
+                is_dropbear,
+                supports_exec_channels = !is_dropbear,
+                "SSH server version identified"
+            );
             self.set_server_version(v.to_string());
         }
 

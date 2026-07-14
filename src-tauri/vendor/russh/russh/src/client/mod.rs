@@ -107,13 +107,6 @@ impl Drop for Session {
     }
 }
 
-impl Session {
-    /// Returns the SSH server's identification string (e.g. "SSH-2.0-dropbear_2024.81").
-    pub fn remote_sshid(&self) -> &[u8] {
-        &self.common.remote_sshid
-    }
-}
-
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 enum Reply {

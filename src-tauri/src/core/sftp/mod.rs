@@ -274,7 +274,7 @@ async fn get_or_create_auto_fs(
     // If the independent connection fails, we return an error rather than
     // falling back to the shared handle — opening SFTP on the shared
     // transport can kill the terminal on multi-channel-incompatible servers.
-    let ssh_handle = if let (Some(ref config), Some(app)) = (&info.ssh_config, manager.app()) {
+    let ssh_handle = if let (Some(config), Some(app)) = (&info.ssh_config, manager.app()) {
         match crate::core::ssh::create_ssh_handle_from_config(&app, config).await {
             Ok(handle) => {
                 tracing::info!(
