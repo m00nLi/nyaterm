@@ -768,13 +768,16 @@ impl client::Handler for SshHandler {
         // (e.g. deciding whether exec channels are safe).
         let remote_id = session.remote_sshid();
         if let Ok(v) = std::str::from_utf8(remote_id) {
-            let is_dropbear = v.to_lowercase().contains("dropbear");
+            let v_lower = v.to_lowercase();
+            // Only OpenSSH servers are known to safely support exec channels
+            // alongside the shell channel.  Other servers (dropbear,
+            // CLOUDBILITY/JumpServer, etc.) may drop the transport.
+            let supports_exec = v_lower.contains("openssh");
             tracing::info!(
                 host = %self.host,
                 port = self.port,
                 server_version = %v,
-                is_dropbear,
-                supports_exec_channels = !is_dropbear,
+                supports_exec_channels = supports_exec,
                 "SSH server version identified"
             );
             self.set_server_version(v.to_string());
