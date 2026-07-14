@@ -226,12 +226,10 @@ export function useActivityBarController({
       dockerManager: { icon: <SiDocker />, tooltip: t("panel.dockerManager") },
       zellijManager: {
       icon: (
-        <svg viewBox="0 0 24 24" className="size-[18px]" fill="currentColor">
-          <text x="12" y="17" textAnchor="middle" fontSize="14" fontWeight="700" fill="currentColor">Zj</text>
-        </svg>
+        <img src="/icons/zellij-logo.png" alt="Zellij" className="size-[18px]" />
       ),
       tooltip: t("panel.zellijManager"),
-    },
+     },
       quickCmdBar: { icon: <MdBolt />, tooltip: t("panel.quickCommands") },
       serialSend: { icon: <MdSend />, tooltip: t("panel.serialSend", "Command Send") },
       recording: {
