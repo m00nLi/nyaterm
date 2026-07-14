@@ -246,15 +246,24 @@ async fn create_ssh_session_inner(
     let handle_mtx = ssh_connection.target_handle();
     let mut handle = handle_mtx.lock().await;
 
-    // Determine whether the server supports exec channels by checking
-    // the SSH server version string captured during key exchange.
-    // dropbear/Termux servers don't support exec channels and will drop
-    // the entire transport if we try to open one.
+    // Determine whether to attempt shell detection (which opens an exec
+    // channel on the shell's SSH connection).
+    //
+    // Some SSH servers — not just dropbear — drop the entire transport
+    // when a second channel is opened.  We've seen this with CLOUDBILITY
+    // and other JumpServer-style proxies.  Since there is no safe way to
+    // probe this without risking the terminal session, we default to
+    // skipping shell detection unless the server version is known to be
+    // a standard OpenSSH server.
     let supports_exec = {
         let sv = server_version.lock().ok().and_then(|s| s.clone());
         match sv {
-            Some(v) => !v.to_lowercase().contains("dropbear"),
-            None => true, // unknown — assume it supports exec
+            Some(v) => {
+                let v = v.to_lowercase();
+                // Only attempt exec channels for known-good OpenSSH servers.
+                v.contains("openssh")
+            }
+            None => false, // unknown — skip to be safe
         }
     };
 
