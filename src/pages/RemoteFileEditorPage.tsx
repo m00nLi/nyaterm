@@ -180,6 +180,7 @@ interface RemoteFileEditorData {
   name: string;
   size: number;
   mtime: number;
+  containerId?: string;
 }
 
 interface RemoteFileEditorOpenPayload {
@@ -577,6 +578,7 @@ export default function RemoteFileEditorPage() {
           sessionId: tab.sessionId,
           path: tab.remotePath,
           maxBytes: MAX_EDITOR_FILE_BYTES,
+          containerId: tab.containerId,
         });
         updateTab(id, (current) => ({
           ...current,
@@ -742,6 +744,7 @@ export default function RemoteFileEditorPage() {
           expectedMtime: tab.baseMtime,
           expectedSize: tab.baseSize,
           force,
+          containerId: tab.containerId,
         });
         if (result.status === "conflict") {
           setConflictTabId(id);

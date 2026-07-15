@@ -1724,6 +1724,7 @@ function FileExplorer({
         name: entry.name,
         size: entry.size,
         mtime: entry.mtime,
+        containerId: containerId ?? undefined,
       });
     } catch (error) {
       toast.error(getErrorMessage(error) || t("fileExplorer.openInternalFailed"));

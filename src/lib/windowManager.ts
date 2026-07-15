@@ -425,6 +425,7 @@ export interface RemoteFileEditorWindowData {
   name: string;
   size: number;
   mtime: number;
+  containerId?: string;
 }
 
 export function openRemoteFileEditor(data: RemoteFileEditorWindowData) {
