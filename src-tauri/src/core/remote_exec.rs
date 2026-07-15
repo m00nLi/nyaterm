@@ -99,6 +99,33 @@ async fn get_or_create_independent_handle(
         "No app handle available".to_string(),
     ))?);
 
+    // Check if the server is known to not support exec channels.
+    // Non-compliant servers (e.g. CLOUDBILITY-4.14) kill the SSH transport
+    // when an exec channel is opened, even on a separate connection.
+    // Skip the connection attempt entirely to avoid wasting time and
+    // generating error spam.
+    if let Some(false) = crate::core::ssh::get_cached_exec_support(&config.host, config.port).await {
+        tracing::info!(
+            session_id,
+            host = %config.host,
+            port = config.port,
+            "remote_exec: server is cached as non-exec-compatible, skipping auxiliary connection"
+        );
+        return Err(AppError::Channel(format!(
+            "This server does not support remote command execution (exec channels are blocked)."
+        )));
+    }
+
+    // Log the config state for debugging auxiliary connection issues.
+    let has_password = matches!(&config.auth, crate::core::ssh::SshAuth::Password { password: Some(_) });
+    tracing::info!(
+        session_id,
+        host = %config.host,
+        port = config.port,
+        auth_has_password = has_password,
+        "remote_exec: creating independent SSH connection"
+    );
+
     match crate::core::ssh::create_ssh_handle_from_config(&app, &config).await {
         Ok(handle) => {
             tracing::info!(

@@ -239,7 +239,7 @@ fn exec_cache_key(host: &str, port: u16) -> String {
 ///
 /// Returns `Some(true)` if the server is known to support exec channels,
 /// `Some(false)` if it is known to NOT support them, or `None` if unknown.
-async fn get_cached_exec_support(host: &str, port: u16) -> Option<bool> {
+pub async fn get_cached_exec_support(host: &str, port: u16) -> Option<bool> {
     EXEC_SUPPORT_CACHE
         .read()
         .await
@@ -386,13 +386,40 @@ async fn create_ssh_session_inner(
                 // Exec channel returned no output.  This is ambiguous:
                 //  - JumpServer/koko: exec works but shell is custom → transport alive
                 //  - CLOUDBILITY: exec channel kills transport → transport dead
-                // We'll find out when we try to open the shell channel below.
+                //
+                // Previously we tried to continue with this connection and let
+                // the shell-channel open below discover whether the transport
+                // was dead.  But that creates a race condition: on
+                // CLOUDBILITY-4.14 the shell channel sometimes opens
+                // successfully before the fatally-damaged transport fully
+                // disconnects, producing a session that is created and then
+                // immediately dies.
+                //
+                // Fix: treat Ok(None) the same as probe failure — reconnect
+                // immediately.  This costs JumpServer one extra connection, but
+                // since the exec probe returned no output anyway (no shell
+                // detection), there is no benefit to keeping the probed
+                // connection.  The trade-off is stability over a one-time
+                // reconnection penalty.
+                set_cached_exec_support(&config.host, config.port, false).await;
                 tracing::info!(
                     host = %config.host,
                     port = config.port,
-                    "Exec probe returned no output — transport status unknown, will verify on shell open"
+                    "Exec probe returned no output — reconnecting to avoid race condition"
                 );
-                (conn, x11_rx, None)
+                drop(conn);
+                drop(x11_rx);
+                // Write the runtime-resolved password into config.auth before
+                // reconnecting, so the user is not prompted again.
+                if let Ok(slot) = config.runtime_password.lock() {
+                    if let Some(ref pw) = *slot {
+                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        tracing::info!(host = %config.host, "Pre-filled config.auth from runtime_password before reconnect (exec probe no output)");
+                    }
+                }
+                let (new_conn, new_x11_rx, _sv) =
+                    create_authenticated_connection(&app, &config).await?;
+                (new_conn, new_x11_rx, None)
             }
             Err(()) => {
                 // Probe timed out — transport may be dead or just slow.
@@ -405,6 +432,14 @@ async fn create_ssh_session_inner(
                 );
                 drop(conn);
                 drop(x11_rx);
+                // Write the runtime-resolved password into config.auth before
+                // reconnecting, so the user is not prompted again.
+                if let Ok(slot) = config.runtime_password.lock() {
+                    if let Some(ref pw) = *slot {
+                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        tracing::info!(host = %config.host, "Pre-filled config.auth from runtime_password before reconnect (probe timeout)");
+                    }
+                }
                 let (new_conn, new_x11_rx, _sv) =
                     create_authenticated_connection(&app, &config).await?;
                 (new_conn, new_x11_rx, None)
@@ -447,6 +482,15 @@ async fn create_ssh_session_inner(
                 drop(handle);
                 drop(ssh_connection);
 
+                // Write the runtime-resolved password into config.auth before
+                // reconnecting, so the user is not prompted again.
+                if let Ok(slot) = config.runtime_password.lock() {
+                    if let Some(ref pw) = *slot {
+                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        tracing::info!(host = %config.host, "Pre-filled config.auth from runtime_password before reconnect (shell channel failed)");
+                    }
+                }
+
                 // Reconnect and open shell without detection.
                 let (new_conn, _new_x11_rx, _sv) =
                     create_authenticated_connection(&app, &config).await?;
@@ -473,7 +517,7 @@ async fn create_ssh_session_inner(
                 // (same as the normal path above).
                 if let Ok(slot) = config.runtime_password.lock() {
                     if let Some(ref pw) = *slot {
-                        config.auth = super::client::SshAuth::Password { password: Some(pw.clone()) };
+                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
                     }
                 }
 
@@ -558,9 +602,10 @@ async fn create_ssh_session_inner(
     // auxiliary connections (remote_exec, SFTP) can re-authenticate.
     // This is essential for temporary SSH sessions (user@host quick-connect)
     // where the password was entered at runtime.
-    if let Ok(slot) = config.runtime_password.lock() {
-        if let Some(ref pw) = *slot {
-            config.auth = super::client::SshAuth::Password { password: Some(pw.clone()) };
+    {
+        let rp = config.runtime_password.lock().ok().and_then(|s| s.clone());
+        if let Some(ref pw) = rp {
+            config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
         }
     }
 
