@@ -1309,6 +1309,196 @@ fn normalize_compose_service_action(action: &str) -> AppResult<&'static str> {
     }
 }
 
+// ── Container file browsing commands ─────────────────────────────────────────
+//
+// These commands let the frontend browse files inside Docker containers.
+// They use the same `run_docker_command` infrastructure for sudo handling
+// and the `DockerContainerFs` backend for actual file operations.
+
+use crate::core::sftp::docker_container::DockerContainerFs;
+use crate::core::sftp::traits::RemoteFs;
+use crate::core::sftp::util::{FileEntry, FileProperties, RemoteTextFile, WriteRemoteTextResult};
+
+/// Resolve the docker command mode (plain / sudo) for this session+container,
+/// then construct a `DockerContainerFs` backend.
+async fn make_container_fs(
+    app: &tauri::AppHandle,
+    manager: &Arc<SessionManager>,
+    sudo_manager: &Arc<DockerSudoManager>,
+    session_id: &str,
+    container_id: &str,
+) -> AppResult<DockerContainerFs> {
+    let mode = probe_container_access(app, manager, sudo_manager, session_id, container_id).await?;
+    let (docker_prefix, sudo_password) = match mode {
+        DockerCommandMode::Plain => (DOCKER_PLAIN.to_string(), None),
+        DockerCommandMode::SudoNoPassword => (DOCKER_SUDO_NON_INTERACTIVE.to_string(), None),
+        DockerCommandMode::SudoPassword { password } => {
+            (DOCKER_SUDO_STDIN_TERMINAL.to_string(), Some(password))
+        }
+    };
+    Ok(DockerContainerFs::new(
+        manager.clone(),
+        session_id.to_string(),
+        container_id.to_string(),
+        docker_prefix,
+        sudo_password,
+    ))
+}
+
+#[tauri::command]
+pub async fn get_container_home_dir(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+) -> AppResult<String> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.home_dir().await
+}
+
+#[tauri::command]
+pub async fn list_container_dir(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+) -> AppResult<Vec<FileEntry>> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.list_dir(&path).await
+}
+
+#[tauri::command]
+pub async fn get_container_file_properties(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+) -> AppResult<FileProperties> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.stat(&path).await
+}
+
+#[tauri::command]
+pub async fn read_container_file_text(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+    max_bytes: u64,
+) -> AppResult<RemoteTextFile> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.read_file_text(&path, max_bytes).await
+}
+
+#[tauri::command]
+pub async fn write_container_file_text(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+    content: String,
+    expected_mtime: Option<u64>,
+    expected_size: Option<u64>,
+    force: bool,
+) -> AppResult<WriteRemoteTextResult> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.write_file_text(&path, &content, expected_mtime, expected_size, force).await
+}
+
+#[tauri::command]
+pub async fn create_container_dir(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+    mode: Option<String>,
+) -> AppResult<()> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.mkdir(&path, mode).await
+}
+
+#[tauri::command]
+pub async fn create_container_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+    mode: Option<String>,
+) -> AppResult<()> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.create_file(&path, mode).await
+}
+
+#[tauri::command]
+pub async fn delete_container_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    path: String,
+) -> AppResult<()> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.remove_file(&path).await
+}
+
+#[tauri::command]
+pub async fn rename_container_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    old_path: String,
+    new_path: String,
+) -> AppResult<()> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.rename(&old_path, &new_path).await
+}
+
+#[tauri::command]
+pub async fn download_container_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    remote_path: String,
+    local_path: String,
+    transfer_id: Option<String>,
+) -> AppResult<()> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.download_file(&app, &session_id, &remote_path, &local_path, &Default::default(), transfer_id).await
+}
+
+#[tauri::command]
+pub async fn upload_to_container_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    local_path: String,
+    remote_path: String,
+    transfer_id: Option<String>,
+) -> AppResult<()> {
+    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    fs.upload_file(&app, &session_id, &local_path, &remote_path, &Default::default(), transfer_id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

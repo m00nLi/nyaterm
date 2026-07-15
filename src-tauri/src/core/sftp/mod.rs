@@ -5,6 +5,7 @@
 //! The upper layers and the frontend never need to know which protocol is in use.
 
 mod cache;
+pub(crate) mod docker_container;
 pub(crate) mod duplicate;
 mod scp_enhanced;
 mod scp_normal;
