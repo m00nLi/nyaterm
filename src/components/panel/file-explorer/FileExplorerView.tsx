@@ -16,6 +16,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { LuClipboardPaste, LuFolderSync } from "react-icons/lu";
 import {
+  MdArrowBack,
   MdArrowDropDown,
   MdArrowDropUp,
   MdContentCopy,
@@ -113,17 +114,25 @@ function FileExplorer({
   activeSessionId,
   activeSessionType,
   activeConnectionId,
+  containerId,
+  containerName,
+  onExitContainer,
 }: FileExplorerProps) {
   const { t } = useTranslation();
   const { appSettings, updateUi } = useApp();
   const { enqueueDownloads, enqueueUploads } = useTransfer();
-  const hasSshSession = !!activeSessionId && activeSessionType === "SSH";
+  const isContainerMode = !!containerId;
+  const hasSshSession = !!activeSessionId && (activeSessionType === "SSH" || isContainerMode);
   const [remoteFileBrowserEnabled, setRemoteFileBrowserEnabled] = useState<boolean | null>(null);
-  const canBrowseFiles = hasSshSession && remoteFileBrowserEnabled === true;
+  const canBrowseFiles = isContainerMode
+    ? hasSshSession
+    : hasSshSession && remoteFileBrowserEnabled === true;
   const hasUnsupportedSession =
-    !!activeSessionId && !!activeSessionType && activeSessionType !== "SSH";
-  const hasRemoteFileBrowserDisabled = hasSshSession && remoteFileBrowserEnabled === false;
-  const isResolvingRemoteFileBrowser = hasSshSession && remoteFileBrowserEnabled === null;
+    !isContainerMode && !!activeSessionId && !!activeSessionType && activeSessionType !== "SSH";
+  const hasRemoteFileBrowserDisabled =
+    !isContainerMode && hasSshSession && remoteFileBrowserEnabled === false;
+  const isResolvingRemoteFileBrowser =
+    !isContainerMode && hasSshSession && remoteFileBrowserEnabled === null;
 
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [currentPath, setCurrentPath] = useState("");
@@ -365,6 +374,11 @@ function FileExplorer({
 
   // Resolve whether backend terminal-path tracking is available for this session.
   useEffect(() => {
+    if (isContainerMode) {
+      setCwdTrackingActive(false);
+      setRemoteFileBrowserEnabled(true);
+      return;
+    }
     if (!hasSshSession || !activeSessionId) {
       setCwdTrackingActive(false);
       setRemoteFileBrowserEnabled(null);
@@ -460,6 +474,7 @@ function FileExplorer({
         const entries = await invoke<FileEntry[]>("list_remote_dir", {
           sessionId: activeSessionId,
           path: normalizedPath,
+          containerId: containerId ?? undefined,
         });
 
         const pathChanged = normalizeDirectoryPath(currentPathRef.current) !== normalizedPath;
@@ -561,11 +576,12 @@ function FileExplorer({
               localPath: entry.path,
               remotePath: buildRemoteUploadPath(target.remoteDir, fileName),
               kind: entry.isDir ? ("directory" as const) : ("file" as const),
+              containerId: containerId ?? undefined,
             };
           }),
       );
     },
-    [enqueueUploads],
+    [enqueueUploads, containerId],
   );
 
   const resolveLocalDropPaths = useCallback(async (paths: string[]) => {
@@ -705,7 +721,7 @@ function FileExplorer({
 
       try {
         const home = normalizeDirectoryPath(
-          await invoke<string>("get_home_dir", { sessionId: activeSessionId }),
+          await invoke<string>("get_home_dir", { sessionId: activeSessionId, containerId: containerId ?? undefined }),
         );
         if (cancelled) return;
         if (home) {
@@ -1051,6 +1067,7 @@ function FileExplorer({
       sessionId: activeSessionId,
       currentDirPath: currentPath,
       type: "file",
+      containerId: containerId ?? undefined,
     });
   };
 
@@ -1060,12 +1077,13 @@ function FileExplorer({
       sessionId: activeSessionId,
       currentDirPath: currentPath,
       type: "folder",
+      containerId: containerId ?? undefined,
     });
   };
 
   const handleNewSymlink = () => {
     if (!activeSessionId) return;
-    setNewSymlinkDialogData({ sessionId: activeSessionId, currentDirPath: currentPath });
+    setNewSymlinkDialogData({ sessionId: activeSessionId, currentDirPath: currentPath, containerId: containerId ?? undefined });
   };
 
   const handleCurrentDirProperties = () => {
@@ -1076,6 +1094,7 @@ function FileExplorer({
       fullPath: currentPath,
       name,
       is_dir: true,
+      containerId: containerId ?? undefined,
     });
   };
 
@@ -1332,7 +1351,7 @@ function FileExplorer({
   );
 
   useEffect(() => {
-    if (!autoSyncCwd || !activeSessionId) return;
+    if (!autoSyncCwd || !activeSessionId || isContainerMode) return;
     const unlisten = listen<string>(`cwd-changed-${activeSessionId}`, (event) => {
       const newCwd = normalizeDirectoryPath(event.payload);
       if (newCwd && newCwd !== normalizeDirectoryPath(currentPathRef.current)) {
@@ -1392,6 +1411,7 @@ function FileExplorer({
         sessionId: activeSessionId,
         oldPath: inlineRenameState.oldPath,
         newPath,
+        containerId: containerId ?? undefined,
       });
       await loadDirectory(currentPathRef.current, {
         history: "preserve",
@@ -1423,6 +1443,7 @@ function FileExplorer({
         sessionId: activeSessionId,
         path: filePath,
         maxBytes: appSettings.ai.max_ai_file_size_bytes,
+        containerId: containerId ?? undefined,
       });
       openAIAssistant({
         action: "custom_file_action",
@@ -1482,6 +1503,7 @@ function FileExplorer({
     setDeleteDialogData({
       sessionId: activeSessionId,
       items: buildDeleteItems(entries),
+      containerId: containerId ?? undefined,
     });
   };
 
@@ -1509,7 +1531,9 @@ function FileExplorer({
         localPath: string;
         remotePath: string;
         kind: "file" | "directory";
+        containerId?: string;
       }> = [];
+      const cid = containerId ?? undefined;
 
       if (askEach) {
         if (entries.length === 1) {
@@ -1525,6 +1549,7 @@ function FileExplorer({
               remotePath: getEntryFullPath(entry),
               localPath,
               kind: "directory",
+              containerId: cid,
             });
           } else {
             const localPath = await saveDialog({ defaultPath: safeName });
@@ -1535,6 +1560,7 @@ function FileExplorer({
               remotePath: getEntryFullPath(entry),
               localPath,
               kind: "file",
+              containerId: cid,
             });
           }
         } else {
@@ -1550,6 +1576,7 @@ function FileExplorer({
               remotePath: getEntryFullPath(entry),
               localPath,
               kind: entry.is_dir ? "directory" : "file",
+              containerId: cid,
             });
           }
         }
@@ -1568,6 +1595,7 @@ function FileExplorer({
           remotePath: getEntryFullPath(entry),
           localPath,
           kind: entry.is_dir ? "directory" : "file",
+          containerId: cid,
         });
       }
       enqueueDownloads(downloads);
@@ -1660,6 +1688,7 @@ function FileExplorer({
         sessionId: activeSessionId,
         remotePath: getEntryFullPath(entry),
         localPath,
+        containerId: containerId ?? undefined,
       });
     } catch (e) {
       logger.error({
@@ -1822,7 +1851,26 @@ function FileExplorer({
       onMouseDownCapture={handlePanelMouseDownCapture}
       onMouseUpCapture={handlePanelMouseUpCapture}
     >
-      <PanelHeader title={t("panel.fileExplorer")} />
+      {isContainerMode ? (
+        <PanelHeader
+          title={containerName || t("dockerManager.containerFiles")}
+          actions={
+            onExitContainer ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-2"
+                onClick={onExitContainer}
+              >
+                <MdArrowBack className="h-4 w-4" />
+                <span className="text-xs">{t("common.back")}</span>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <PanelHeader title={t("panel.fileExplorer")} />
+      )}
 
       {canBrowseFiles && (
         <FileExplorerToolbar
@@ -2042,6 +2090,7 @@ function FileExplorer({
                                 sessionId: activeSessionId,
                                 oldPath: getEntryFullPath(entry),
                                 name: entry.name,
+                                containerId: containerId ?? undefined,
                               });
                           }}
                           onDelete={handleDeleteFromContextMenu}
@@ -2055,6 +2104,7 @@ function FileExplorer({
                                 fullPath: getEntryFullPath(entry),
                                 name: entry.name,
                                 is_dir: entry.is_dir,
+                                containerId: containerId ?? undefined,
                               });
                             }
                           }}

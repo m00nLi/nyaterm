@@ -17,6 +17,7 @@ import { invoke } from "@/lib/invoke";
 export interface DeleteDialogData {
   sessionId: string;
   items: DeleteDialogItem[];
+  containerId?: string;
 }
 
 export interface DeleteDialogItem {
@@ -45,6 +46,7 @@ export default function DeleteDialog({ data, onClose, onSuccess }: DeleteDialogP
           invoke("delete_remote_file", {
             sessionId: data.sessionId,
             path: item.path,
+            containerId: data.containerId,
           }),
         ),
       );

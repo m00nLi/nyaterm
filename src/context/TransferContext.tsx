@@ -33,6 +33,7 @@ export interface EnqueueUploadRequest {
   remotePath: string;
   kind: TransferKind;
   duplicateStrategyOverride?: string;
+  containerId?: string;
 }
 
 export interface EnqueueDownloadRequest {
@@ -41,6 +42,7 @@ export interface EnqueueDownloadRequest {
   localPath: string;
   remotePath: string;
   kind: TransferKind;
+  containerId?: string;
 }
 
 interface QueuedTransferRequest {
@@ -51,6 +53,7 @@ interface QueuedTransferRequest {
   kind: TransferKind;
   direction: TransferDirection;
   duplicateStrategyOverride?: string;
+  containerId?: string;
 }
 
 export interface ExternalTransferProgress {
@@ -519,6 +522,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
               remotePath: request.remotePath,
               transferId: nextQueued.id,
               duplicateStrategyOverride: request.duplicateStrategyOverride,
+              containerId: request.containerId,
             });
           } else if (request.kind === "directory") {
             await invoke("download_remote_directory", {
@@ -526,6 +530,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
               remotePath: request.remotePath,
               localPath: request.localPath,
               transferId: nextQueued.id,
+              containerId: request.containerId,
             });
           } else {
             await invoke("download_remote_file", {
@@ -533,6 +538,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
               remotePath: request.remotePath,
               localPath: request.localPath,
               transferId: nextQueued.id,
+              containerId: request.containerId,
             });
           }
         } catch (error) {

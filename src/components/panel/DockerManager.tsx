@@ -16,7 +16,7 @@ import DockerConfirmDialog, {
   type DockerPendingAction,
 } from "@/components/dialog/docker/DockerConfirmDialog";
 import DockerContainerDetailsDialog from "@/components/dialog/docker/DockerContainerDetailsDialog";
-import ContainerFileExplorer from "@/components/panel/ContainerFileExplorer";
+import FileExplorer from "@/components/panel/file-explorer";
 import PanelHeader from "@/components/layout/PanelHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -560,18 +560,19 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
     setPendingAction(action);
   }, []);
 
-  // When browsing container files, show the explorer panel instead of the Docker list
+  // When browsing container files, show the FileExplorer panel instead of the Docker list
   if (containerFileBrowser && activeSessionId) {
     return (
       <div
         className="nyaterm-wallpaper-transparent-surface h-full flex flex-col"
         style={{ backgroundColor: "var(--df-bg-panel)" }}
       >
-        <ContainerFileExplorer
-          sessionId={activeSessionId}
+        <FileExplorer
+          activeSessionId={activeSessionId}
+          activeSessionType="SSH"
           containerId={containerFileBrowser.containerId}
           containerName={containerFileBrowser.containerName}
-          onBack={exitContainerBrowse}
+          onExitContainer={exitContainerBrowse}
         />
       </div>
     );
