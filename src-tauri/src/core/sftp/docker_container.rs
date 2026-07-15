@@ -111,6 +111,80 @@ impl DockerContainerFs {
         }
         Ok(stdout)
     }
+
+    /// Copy a file from the container to a path on the Docker host using `docker cp`.
+    pub async fn cp_to_host(&self, container_path: &str, host_path: &str) -> AppResult<()> {
+        let cmd = format!(
+            "{} cp {}:{} {}",
+            self.docker_prefix,
+            sh_quote(&self.container_id),
+            sh_quote(container_path),
+            sh_quote(host_path),
+        );
+        let result = if let Some(ref pw) = self.sudo_password {
+            exec_ssh_session_command_with_stdin(
+                &self.manager,
+                &self.session_id,
+                cmd.as_bytes(),
+                format!("{pw}\n").as_bytes(),
+                CONTAINER_FS_TIMEOUT,
+            )
+            .await?
+        } else {
+            exec_ssh_session_command(
+                &self.manager,
+                &self.session_id,
+                cmd.as_bytes(),
+                CONTAINER_FS_TIMEOUT,
+            )
+            .await?
+        };
+        if result.exit_status != Some(0) {
+            return Err(AppError::Channel(format!(
+                "docker cp failed (exit {}): {}",
+                result.exit_status.unwrap_or(255),
+                result.stderr.trim(),
+            )));
+        }
+        Ok(())
+    }
+
+    /// Copy a file from the Docker host into the container using `docker cp`.
+    pub async fn cp_from_host(&self, host_path: &str, container_path: &str) -> AppResult<()> {
+        let cmd = format!(
+            "{} cp {} {}:{}",
+            self.docker_prefix,
+            sh_quote(host_path),
+            sh_quote(&self.container_id),
+            sh_quote(container_path),
+        );
+        let result = if let Some(ref pw) = self.sudo_password {
+            exec_ssh_session_command_with_stdin(
+                &self.manager,
+                &self.session_id,
+                cmd.as_bytes(),
+                format!("{pw}\n").as_bytes(),
+                CONTAINER_FS_TIMEOUT,
+            )
+            .await?
+        } else {
+            exec_ssh_session_command(
+                &self.manager,
+                &self.session_id,
+                cmd.as_bytes(),
+                CONTAINER_FS_TIMEOUT,
+            )
+            .await?
+        };
+        if result.exit_status != Some(0) {
+            return Err(AppError::Channel(format!(
+                "docker cp failed (exit {}): {}",
+                result.exit_status.unwrap_or(255),
+                result.stderr.trim(),
+            )));
+        }
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]

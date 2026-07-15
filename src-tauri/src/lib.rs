@@ -258,8 +258,8 @@ pub fn run() {
             cmd::docker::prepare_docker_container_logs_command,
             cmd::docker::prepare_docker_container_shell_command,
             cmd::docker::prepare_docker_compose_service_logs_command,
-            // Container file browsing is handled by the unified SFTP commands
-            // (list_remote_dir, etc.) with an optional `container_id` parameter.
+            cmd::docker::copy_container_file_to_host,
+            cmd::docker::copy_host_file_to_container,
             cmd::tunnel::get_tunnels,
             cmd::tunnel::get_tunnel_groups,
             cmd::tunnel::save_tunnel,

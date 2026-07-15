@@ -1630,6 +1630,27 @@ function FileExplorer({
     await handleDownload(entry);
   };
 
+  const handleCopyToHost = useCallback(
+    async (entry: FileEntry) => {
+      if (!activeSessionId || !containerId) return;
+      const remotePath = getEntryFullPath(entry);
+      const hostPath = window.prompt(t("fileExplorer.copyToHostPrompt"), "/tmp/");
+      if (!hostPath) return;
+      try {
+        await invoke("copy_container_file_to_host", {
+          sessionId: activeSessionId,
+          containerId,
+          containerPath: remotePath,
+          hostPath,
+        });
+        toast.success(t("fileExplorer.copyToHostSuccess", { name: entry.name }));
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      }
+    },
+    [activeSessionId, containerId, t],
+  );
+
   const handleUploadFiles = async () => {
     const target = resolveUploadTarget();
     if (!target) return;
@@ -2085,6 +2106,7 @@ function FileExplorer({
                           onUpload={handleUploadFiles}
                           onUploadFolder={handleUploadFolder}
                           onDownload={handleDownloadFromContextMenu}
+                          onCopyToHost={isContainerMode ? handleCopyToHost : undefined}
                           onRename={beginInlineRename}
                           onMove={(entry) => {
                             if (activeSessionId)
