@@ -189,6 +189,7 @@ function FileExplorer({
 
   const sessionCacheRef = useRef(fileExplorerSessionCacheStore);
   const prevSessionIdRef = useRef<string | null>(null);
+  const cacheKey = containerId ? `${activeSessionId ?? ""}:${containerId}` : (activeSessionId ?? "");
   const [isExternalDropActive, setIsExternalDropActive] = useState(false);
   const [listScrollTop, setListScrollTop] = useState(0);
   const [listViewportHeight, setListViewportHeight] = useState(0);
@@ -328,10 +329,10 @@ function FileExplorer({
         visitedHistoryRef.current,
       );
       if (snapshot) {
-        sessionCacheRef.current.set(activeSessionId, snapshot);
+        sessionCacheRef.current.set(cacheKey, snapshot);
       }
     };
-  }, [activeSessionId]);
+  }, [activeSessionId, cacheKey]);
 
   useEffect(() => {
     const handleMouseUp = () => {
@@ -520,7 +521,7 @@ function FileExplorer({
           });
         });
 
-        const cached = sessionCacheRef.current.get(activeSessionId);
+        const cached = sessionCacheRef.current.get(cacheKey);
         const snapshot = buildSessionCacheSnapshot(
           entries,
           normalizedPath,
@@ -530,7 +531,7 @@ function FileExplorer({
           nextVisitedHistory,
         );
         if (snapshot) {
-          sessionCacheRef.current.set(activeSessionId, snapshot);
+          sessionCacheRef.current.set(cacheKey, snapshot);
         }
         return true;
       } catch (e) {
@@ -646,7 +647,7 @@ function FileExplorer({
     const cache = sessionCacheRef.current;
     const prevId = prevSessionIdRef.current;
 
-    if (prevId && prevId !== activeSessionId) {
+    if (prevId && prevId !== cacheKey) {
       const snapshot = buildSessionCacheSnapshot(
         filesRef.current,
         currentPathRef.current,
@@ -659,7 +660,7 @@ function FileExplorer({
         cache.set(prevId, snapshot);
       }
     }
-    prevSessionIdRef.current = activeSessionId;
+    prevSessionIdRef.current = cacheKey;
 
     if (!canBrowseFiles || !activeSessionId) {
       setFiles([]);
@@ -675,7 +676,7 @@ function FileExplorer({
       return;
     }
 
-    const cached = cache.get(activeSessionId);
+    const cached = cache.get(cacheKey);
     if (cached?.currentPath) {
       setFiles(cached.files);
       setCurrentPath(cached.currentPath);
@@ -744,7 +745,7 @@ function FileExplorer({
     return () => {
       cancelled = true;
     };
-  }, [activeSessionId, canBrowseFiles, loadDirectory, resetExternalDropHover]);
+  }, [cacheKey, canBrowseFiles, loadDirectory, resetExternalDropHover]);
 
   useEffect(() => {
     if (isEditingPath) {
