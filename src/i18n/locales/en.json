@@ -600,7 +600,7 @@
     "clickToBrowse": "File browser not connected",
     "cmCopyDirPath": "Copy Dir Path",
     "cmCopyToHost": "Download to Host",
-    "copyToHostPrompt": "Destination path on the remote host:",
+    "copyToHostPrompt": "Select destination directory on the remote host",
     "copyToHostSuccess": "Copied {{name}} to host",
     "cmCopyName": "Copy Name",
     "cmCopyPath": "Copy Path",
@@ -714,7 +714,10 @@
     "uploadFolder": "Upload Folder",
     "uploadOnce": "Upload Once",
     "uploadPrompt": "Remote file changed. Upload changes?",
-    "uploadSuccess": "Uploaded {{count}} item(s)"
+    "uploadSuccess": "Uploaded {{count}} item(s)",
+    "cmCopyFromHost": "Upload from Host",
+    "copyFromHostPrompt": "Select a file on the remote host to upload",
+    "copyFromHostSuccess": "Copied {{name}} from host"
   },
   "fileTransfer": {
     "cancel": "Cancel",
@@ -2204,5 +2207,11 @@
     "selectSaveDir": "Select folder to save ZMODEM downloads",
     "sftpProbeSkipped": "SFTP channel busy, skipping conflict detection; uploading via ZMODEM",
     "uploading": "Sending: {{fileName}} ({{percent}}%)"
+  },
+  "filePicker": {
+    "description": "Browse and select a path on the remote host",
+    "selectDir": "Select Directory",
+    "selectFile": "Select File",
+    "noFileSelected": "Please select a file"
   }
 }

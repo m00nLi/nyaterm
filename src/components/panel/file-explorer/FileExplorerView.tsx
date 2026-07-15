@@ -64,6 +64,7 @@ import { sendSessionInput } from "@/lib/sessionInput";
 import { matchesKeyEvent } from "@/lib/shortcutRegistry";
 import { cn, formatSize } from "@/lib/utils";
 import { openAutoUpload, openRemoteFileEditor } from "@/lib/windowManager";
+import RemotePathPickerDialog from "@/components/dialog/RemotePathPickerDialog";
 import type {
   AICustomActionConfig,
   FileEntry,
@@ -164,6 +165,8 @@ function FileExplorer({
     null,
   );
   const [unknownEditorEntry, setUnknownEditorEntry] = useState<FileEntry | null>(null);
+  const [copyToHostEntry, setCopyToHostEntry] = useState<FileEntry | null>(null);
+  const [copyFromHostEntry, setCopyFromHostEntry] = useState<FileEntry | null>(null);
   const [cwdTrackingActive, setCwdTrackingActive] = useState(false);
   const [visitedHistory, setVisitedHistory] = useState<string[]>([]);
   const alwaysUploadFilesRef = useRef<Set<string>>(new Set());
@@ -1631,24 +1634,58 @@ function FileExplorer({
   };
 
   const handleCopyToHost = useCallback(
-    async (entry: FileEntry) => {
-      if (!activeSessionId || !containerId) return;
-      const remotePath = getEntryFullPath(entry);
-      const hostPath = window.prompt(t("fileExplorer.copyToHostPrompt"), "/tmp/");
-      if (!hostPath) return;
+    (entry: FileEntry) => {
+      setCopyToHostEntry(entry);
+    },
+    [],
+  );
+
+  const handleCopyToHostConfirm = useCallback(
+    async (hostDir: string) => {
+      if (!activeSessionId || !containerId || !copyToHostEntry) return;
+      const containerPath = getEntryFullPath(copyToHostEntry);
       try {
         await invoke("copy_container_file_to_host", {
           sessionId: activeSessionId,
           containerId,
-          containerPath: remotePath,
-          hostPath,
+          containerPath,
+          hostPath: hostDir,
         });
-        toast.success(t("fileExplorer.copyToHostSuccess", { name: entry.name }));
+        toast.success(t("fileExplorer.copyToHostSuccess", { name: copyToHostEntry.name }));
       } catch (err) {
         toast.error(getErrorMessage(err));
       }
+      setCopyToHostEntry(null);
     },
-    [activeSessionId, containerId, t],
+    [activeSessionId, containerId, copyToHostEntry, t],
+  );
+
+  const handleCopyFromHost = useCallback(
+    (entry: FileEntry) => {
+      setCopyFromHostEntry(entry);
+    },
+    [],
+  );
+
+  const handleCopyFromHostConfirm = useCallback(
+    async (hostFilePath: string) => {
+      if (!activeSessionId || !containerId || !copyFromHostEntry) return;
+      const containerPath = getEntryFullPath(copyFromHostEntry);
+      try {
+        await invoke("copy_host_file_to_container", {
+          sessionId: activeSessionId,
+          containerId,
+          hostPath: hostFilePath,
+          containerPath,
+        });
+        toast.success(t("fileExplorer.copyFromHostSuccess", { name: copyFromHostEntry.name }));
+        await loadDirectory(currentPathRef.current, { history: "preserve" });
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      }
+      setCopyFromHostEntry(null);
+    },
+    [activeSessionId, containerId, copyFromHostEntry, t, loadDirectory],
   );
 
   const handleUploadFiles = async () => {
@@ -2107,6 +2144,7 @@ function FileExplorer({
                           onUploadFolder={handleUploadFolder}
                           onDownload={handleDownloadFromContextMenu}
                           onCopyToHost={isContainerMode ? handleCopyToHost : undefined}
+                          onCopyFromHost={isContainerMode ? handleCopyFromHost : undefined}
                           onRename={beginInlineRename}
                           onMove={(entry) => {
                             if (activeSessionId)
@@ -2329,6 +2367,26 @@ function FileExplorer({
         onOpenUnknownFileExternal={() => void handleOpenUnknownExternal()}
         onOpenUnknownFileInternal={() => void handleOpenUnknownInternal()}
       />
+      {copyToHostEntry && activeSessionId && (
+        <RemotePathPickerDialog
+          open={true}
+          onOpenChange={(v) => !v && setCopyToHostEntry(null)}
+          sessionId={activeSessionId}
+          mode="dir"
+          title={t("fileExplorer.copyToHostPrompt")}
+          onConfirm={(path) => void handleCopyToHostConfirm(path)}
+        />
+      )}
+      {copyFromHostEntry && activeSessionId && (
+        <RemotePathPickerDialog
+          open={true}
+          onOpenChange={(v) => !v && setCopyFromHostEntry(null)}
+          sessionId={activeSessionId}
+          mode="file"
+          title={t("fileExplorer.copyFromHostPrompt")}
+          onConfirm={(path) => void handleCopyFromHostConfirm(path)}
+        />
+      )}
     </aside>
   );
 }

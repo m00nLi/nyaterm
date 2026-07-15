@@ -56,6 +56,7 @@ interface FileListItemProps {
   onUploadFolder: () => void;
   onDownload: (entry: FileEntry) => void;
   onCopyToHost?: (entry: FileEntry) => void;
+  onCopyFromHost?: (entry: FileEntry) => void;
   onRename: (entry: FileEntry) => void;
   onMove: (entry: FileEntry) => void;
   onDelete: (entry: FileEntry) => void;
@@ -107,6 +108,7 @@ export function FileListItem({
   onUploadFolder,
   onDownload,
   onCopyToHost,
+  onCopyFromHost,
   onRename,
   onMove,
   onDelete,
@@ -412,6 +414,12 @@ export function FileListItem({
               <ContextMenuItem onClick={() => onCopyToHost(entry)}>
                 <MdDownload className="text-[0.875rem] text-muted-foreground mr-2" />
                 {t("fileExplorer.cmCopyToHost")}
+              </ContextMenuItem>
+            )}
+            {onCopyFromHost && (
+              <ContextMenuItem onClick={() => onCopyFromHost(entry)}>
+                <MdUpload className="text-[0.875rem] text-muted-foreground mr-2" />
+                {t("fileExplorer.cmCopyFromHost")}
               </ContextMenuItem>
             )}
             <ContextMenuSeparator />
