@@ -710,7 +710,8 @@
     "upload": "Upload Files",
     "uploadFolder": "Upload Folder",
     "uploadOnce": "Upload Once",
-    "uploadPrompt": "Remote file changed. Upload changes?"
+    "uploadPrompt": "Remote file changed. Upload changes?",
+    "uploadSuccess": "Uploaded {{count}} item(s)"
   },
   "fileTransfer": {
     "cancel": "Cancel",

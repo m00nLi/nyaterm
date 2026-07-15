@@ -1,15 +1,22 @@
+import { downloadDir, join } from "@tauri-apps/api/path";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   MdArrowBack,
   MdArrowDropDown,
   MdArrowDropUp,
   MdArrowForward,
   MdArrowUpward,
+  MdContentCopy,
+  MdCopyAll,
   MdCreateNewFolder,
   MdDelete,
   MdDownload,
-  MdEdit,
+  MdDriveFolderUpload,
+  MdFolderCopy,
   MdHome,
+  MdNoteAdd,
   MdRefresh,
+  MdUpload,
 } from "react-icons/md";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,8 +27,18 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getFileIcon } from "@/components/icons";
 import { getErrorMessage } from "@/lib/errors";
 import { invoke } from "@/lib/invoke";
@@ -46,6 +63,7 @@ const COLUMNS: { id: SortColumn; labelKey: string; width: number; align?: "right
 ];
 
 const GRID_TEMPLATE = `${COLUMNS.map((c) => `${c.width}px`).join(" ")} 1fr`;
+const MAX_PREVIEW_BYTES = 512 * 1024;
 
 function joinPath(parent: string, name: string): string {
   if (parent === "/") return `/${name}`;
@@ -81,7 +99,7 @@ export default function ContainerFileExplorer({
   onBack,
 }: ContainerFileExplorerProps) {
   const { t } = useTranslation();
-  const [path, setPath] = useState("");
+  const [path, setPath] = useState("/");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +144,6 @@ export default function ContainerFileExplorer({
     [sessionId, containerId, historyIdx],
   );
 
-  // Initial load — start at root "/"
   useEffect(() => {
     setHistory([]);
     setHistoryIdx(-1);
@@ -199,7 +216,12 @@ export default function ContainerFileExplorer({
     void loadDir(path, false);
   };
 
-  const handleClick = (entry: FileEntry) => {
+  // Single click = select only; double click = open
+  const handleSelect = (entry: FileEntry) => {
+    setSelectedName(entry.name);
+  };
+
+  const handleDoubleClick = (entry: FileEntry) => {
     if (entry.name === "..") {
       goUp();
       return;
@@ -210,9 +232,18 @@ export default function ContainerFileExplorer({
       // Open file preview
       const filePath = joinPath(path, entry.name);
       setFilePreview({ name: entry.name, content: "", loading: true });
-      invoke<string>("read_container_file_text", { sessionId, containerId, path: filePath })
-        .then((content) => {
-          setFilePreview({ name: entry.name, content: content ?? "", loading: false });
+      invoke<{ content: string }>("read_container_file_text", {
+        sessionId,
+        containerId,
+        path: filePath,
+        maxBytes: MAX_PREVIEW_BYTES,
+      })
+        .then((result) => {
+          setFilePreview({
+            name: entry.name,
+            content: result?.content ?? "",
+            loading: false,
+          });
         })
         .catch((err) => {
           setFilePreview({
@@ -224,22 +255,90 @@ export default function ContainerFileExplorer({
     }
   };
 
-  const handleDownload = async (entry: FileEntry) => {
+  // ---- Upload ----
+  const handleUploadFiles = async () => {
     try {
-      const filePath = joinPath(path, entry.name);
-      const result = await invoke<{ path: string }>("download_container_file", {
-        sessionId,
-        containerId,
-        remotePath: filePath,
-      });
-      toast.success(t("fileExplorer.downloadSuccess", { name: result.path }));
+      const localPaths = await openDialog({ multiple: true, directory: false });
+      if (!localPaths) return;
+      const pathList = (Array.isArray(localPaths) ? localPaths : [localPaths]).filter(
+        (p): p is string => typeof p === "string",
+      );
+      for (const localPath of pathList) {
+        const fileName = localPath.split("/").pop() || "upload";
+        const remotePath = joinPath(path, fileName);
+        await invoke("upload_to_container_file", {
+          sessionId,
+          containerId,
+          localPath,
+          remotePath,
+        });
+      }
+      toast.success(t("fileExplorer.uploadSuccess", { count: pathList.length }));
+      refresh();
     } catch (err) {
       toast.error(getErrorMessage(err));
     }
   };
 
+  const handleUploadFolder = async () => {
+    try {
+      const localDir = await openDialog({ directory: true });
+      if (!localDir || typeof localDir !== "string") return;
+      const folderName = localDir.split("/").pop() || "upload";
+      const remotePath = joinPath(path, folderName);
+      await invoke("upload_to_container_file", {
+        sessionId,
+        containerId,
+        localPath: localDir,
+        remotePath,
+      });
+      toast.success(t("fileExplorer.uploadSuccess", { count: 1 }));
+      refresh();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+
+  // ---- Download ----
+  const handleDownload = async (entry: FileEntry) => {
+    if (entry.is_dir) return;
+    try {
+      const filePath = joinPath(path, entry.name);
+      const dlDir = await downloadDir();
+      const localPath = await join(dlDir, entry.name);
+      await invoke("download_container_file", {
+        sessionId,
+        containerId,
+        remotePath: filePath,
+        localPath,
+      });
+      toast.success(t("fileExplorer.downloadSuccess", { name: localPath }));
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+
+  const handleDownloadAs = async (entry: FileEntry) => {
+    if (entry.is_dir) return;
+    try {
+      const filePath = joinPath(path, entry.name);
+      const savePath = await saveDialog({ defaultPath: entry.name });
+      if (!savePath) return;
+      await invoke("download_container_file", {
+        sessionId,
+        containerId,
+        remotePath: filePath,
+        localPath: savePath,
+      });
+      toast.success(t("fileExplorer.downloadSuccess", { name: savePath }));
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+
+  // ---- Rename ----
   const handleRename = async (entry: FileEntry) => {
-    const newName = window.prompt(t("common.rename"), entry.name);
+    const newName = window.prompt(t("fileExplorer.renameTo", { name: entry.name }), entry.name);
     if (!newName || newName === entry.name) return;
     try {
       const oldPath = joinPath(path, entry.name);
@@ -257,6 +356,7 @@ export default function ContainerFileExplorer({
     }
   };
 
+  // ---- Delete ----
   const handleDelete = async (entry: FileEntry) => {
     if (!window.confirm(t("fileExplorer.sureDelete", { name: entry.name }))) return;
     try {
@@ -265,7 +365,6 @@ export default function ContainerFileExplorer({
         sessionId,
         containerId,
         path: filePath,
-        isDir: entry.is_dir,
       });
       toast.success(t("common.deleteSuccess"));
       refresh();
@@ -274,6 +373,7 @@ export default function ContainerFileExplorer({
     }
   };
 
+  // ---- Create ----
   const handleCreateDir = async () => {
     const name = window.prompt(t("fileExplorer.newFolderName"));
     if (!name) return;
@@ -308,7 +408,17 @@ export default function ContainerFileExplorer({
     }
   };
 
-  // Breadcrumb segments
+  // ---- Copy path ----
+  const handleCopyPath = (entry: FileEntry, mode: "full" | "name" | "dir") => {
+    let text = "";
+    if (mode === "dir") text = path;
+    else if (mode === "name") text = entry.name;
+    else text = joinPath(path, entry.name);
+    navigator.clipboard.writeText(text);
+    toast.success(t("common.copied"));
+  };
+
+  // ---- Breadcrumbs ----
   const breadcrumbs = useMemo(() => {
     if (path === "/" || !path) return [{ name: "/", path: "/" }];
     const parts = path.split("/").filter(Boolean);
@@ -320,6 +430,9 @@ export default function ContainerFileExplorer({
     }
     return crumbs;
   }, [path]);
+
+  // ---- Status bar ----
+  const fileCount = entries.filter((e) => e.name !== "..").length;
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -337,73 +450,173 @@ export default function ContainerFileExplorer({
       </div>
 
       {/* Toolbar */}
-      <div className="flex shrink-0 items-center gap-0.5 border-b px-1 py-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          disabled={!canGoBack}
-          onClick={goBack}
-          title={t("fileExplorer.back")}
-        >
-          <MdArrowBack className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          disabled={!canGoForward}
-          onClick={goForward}
-          title={t("fileExplorer.forward")}
-        >
-          <MdArrowForward className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          onClick={goUp}
-          title={t("fileExplorer.goUp")}
-        >
-          <MdArrowUpward className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          onClick={goHome}
-          title={t("fileExplorer.home")}
-        >
-          <MdHome className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          onClick={refresh}
-          title={t("common.refresh")}
-        >
-          <MdRefresh className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-        </Button>
-        <div className="mx-1 h-4 w-px bg-border" />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          onClick={handleCreateDir}
-          title={t("fileExplorer.newFolder")}
-        >
-          <MdCreateNewFolder className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          onClick={handleCreateFile}
-          title={t("fileExplorer.newFile")}
-        >
-          <MdEdit className="h-4 w-4" />
-        </Button>
+      <div className="flex shrink-0 items-center gap-0.5 border-b px-1.5 py-1">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground disabled:opacity-40"
+              disabled={!canGoBack}
+              onClick={goBack}
+            >
+              <MdArrowBack className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.back")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground disabled:opacity-40"
+              disabled={!canGoForward}
+              onClick={goForward}
+            >
+              <MdArrowForward className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.forward")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+              onClick={goUp}
+            >
+              <MdArrowUpward className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.goUp")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+              onClick={goHome}
+            >
+              <MdHome className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.home")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+              onClick={refresh}
+              disabled={loading}
+            >
+              <MdRefresh className={cn("h-4 w-4", loading && "animate-spin")} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("common.refresh")}</TooltipContent>
+        </Tooltip>
+
+        <span className="mx-1 h-3 w-px shrink-0 rounded-full bg-border" />
+
+        {/* Upload dropdown */}
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+                >
+                  <MdUpload className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="top">{t("fileExplorer.upload")}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" className="min-w-44">
+            <DropdownMenuItem onClick={() => void handleUploadFiles()}>
+              <MdUpload className="mr-2 h-4 w-4" />
+              {t("fileExplorer.upload")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void handleUploadFolder()}>
+              <MdDriveFolderUpload className="mr-2 h-4 w-4" />
+              {t("fileExplorer.uploadFolder")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Download */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground disabled:opacity-40"
+              disabled={!selectedName || entries.find((e) => e.name === selectedName)?.is_dir}
+              onClick={() => {
+                const entry = entries.find((e) => e.name === selectedName);
+                if (entry && !entry.is_dir) void handleDownload(entry);
+              }}
+            >
+              <MdDownload className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.downloadSelected")}</TooltipContent>
+        </Tooltip>
+
+        {/* Delete */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-destructive disabled:opacity-40"
+              disabled={!selectedName}
+              onClick={() => {
+                const entry = entries.find((e) => e.name === selectedName);
+                if (entry && entry.name !== "..") void handleDelete(entry);
+              }}
+            >
+              <MdDelete className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.delete")}</TooltipContent>
+        </Tooltip>
+
+        <span className="mx-1 h-3 w-px shrink-0 rounded-full bg-border" />
+
+        {/* New file / folder */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+              onClick={handleCreateFile}
+            >
+              <MdNoteAdd className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.newFile")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+              onClick={handleCreateDir}
+            >
+              <MdCreateNewFolder className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("fileExplorer.newFolder")}</TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Breadcrumbs */}
@@ -422,147 +635,241 @@ export default function ContainerFileExplorer({
         ))}
       </div>
 
-      {/* Main content: file list + optional preview */}
+      {/* Main content: file list (with outer context menu for blank area) + optional preview */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Column headers */}
-          <div
-            className="flex shrink-0 border-b"
-            style={{ background: "var(--df-header-bg, var(--muted))" }}
-          >
-            {COLUMNS.map((col) => {
-              const active = col.id === sortCol;
-              const Icon = active ? (sortDir === "asc" ? MdArrowDropUp : MdArrowDropDown) : null;
-              return (
-                <button
-                  key={col.id}
-                  type="button"
-                  className={cn(
-                    "flex h-7 items-center gap-0.5 border-r px-2 text-[0.625rem] font-medium transition-colors hover:text-foreground",
-                    col.align === "right" && "justify-end",
-                    active ? "text-primary" : "text-muted-foreground",
-                  )}
-                  style={{ borderColor: "var(--df-border)" }}
-                  onClick={() => handleSort(col.id)}
-                >
-                  <span className="truncate">{t(col.labelKey)}</span>
-                  {active && Icon ? <Icon className="h-3.5 w-3.5" /> : null}
-                </button>
-              );
-            })}
-            <div className="flex-1 border-r" style={{ borderColor: "var(--df-border)" }} />
-          </div>
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              {/* Column headers */}
+              <div
+                className="flex shrink-0 border-b"
+                style={{ background: "var(--df-header-bg, var(--muted))" }}
+              >
+                {COLUMNS.map((col) => {
+                  const active = col.id === sortCol;
+                  const Icon = active ? (sortDir === "asc" ? MdArrowDropUp : MdArrowDropDown) : null;
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      className={cn(
+                        "flex h-7 items-center gap-0.5 border-r px-2 text-[0.625rem] font-medium transition-colors hover:text-foreground",
+                        col.align === "right" && "justify-end",
+                        active ? "text-primary" : "text-muted-foreground",
+                      )}
+                      style={{ borderColor: "var(--df-border)" }}
+                      onClick={() => handleSort(col.id)}
+                    >
+                      <span className="truncate">{t(col.labelKey)}</span>
+                      {active && Icon ? <Icon className="h-3.5 w-3.5" /> : null}
+                    </button>
+                  );
+                })}
+                <div className="flex-1 border-r" style={{ borderColor: "var(--df-border)" }} />
+              </div>
 
-          {/* File list */}
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-            {loading && entries.length === 0 ? (
-              <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
-                {t("common.loading")}
-              </div>
-            ) : error ? (
-              <div className="p-4 text-sm text-destructive">{error}</div>
-            ) : sorted.length === 0 ? (
-              <div className="p-4 text-center text-xs text-muted-foreground">
-                {t("common.empty")}
-              </div>
-            ) : (
-              sorted.map((entry) => {
-                const isParent = entry.name === "..";
-                const icon = isParent ? null : getFileIcon(entry);
-                const isSelected = selectedName === entry.name;
-                return (
-                  <ContextMenu key={entry.name}>
-                    <ContextMenuTrigger asChild>
-                      <div
-                        className={cn(
-                          "grid cursor-pointer items-center border-b transition-colors",
-                          isSelected ? "bg-primary/10" : "hover:bg-sky-500/[0.06]",
-                        )}
-                        style={{
-                          gridTemplateColumns: GRID_TEMPLATE,
-                          borderColor: "var(--df-border)",
-                        }}
-                        onClick={() => {
-                          setSelectedName(entry.name);
-                          handleClick(entry);
-                        }}
-                      >
-                        {/* Name */}
-                        <div
-                          className="flex min-w-0 items-center gap-1.5 border-r px-2 py-1"
-                          style={{ borderColor: "var(--df-border)" }}
-                        >
-                          {isParent ? (
-                            <span className="text-xs text-muted-foreground">📁 ..</span>
-                          ) : (
-                            <>
-                              {icon && (
-                                <icon.icon className={cn("h-4 w-4 shrink-0", icon.color)} />
+              {/* File list */}
+              <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+                {loading && entries.length === 0 ? (
+                  <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
+                    {t("common.loading")}
+                  </div>
+                ) : error ? (
+                  <div className="p-4 text-sm text-destructive">{error}</div>
+                ) : sorted.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-muted-foreground">
+                    {t("fileExplorer.emptyDirectory")}
+                  </div>
+                ) : (
+                  sorted.map((entry) => {
+                    const isParent = entry.name === "..";
+                    const icon = isParent ? null : getFileIcon(entry);
+                    const isSelected = selectedName === entry.name;
+                    return (
+                      <ContextMenu key={entry.name}>
+                        <ContextMenuTrigger asChild>
+                          <div
+                            className={cn(
+                              "grid cursor-pointer items-center border-b transition-colors",
+                              isSelected ? "bg-primary/10" : "hover:bg-sky-500/[0.06]",
+                            )}
+                            style={{
+                              gridTemplateColumns: GRID_TEMPLATE,
+                              borderColor: "var(--df-border)",
+                            }}
+                            onClick={() => handleSelect(entry)}
+                            onDoubleClick={() => handleDoubleClick(entry)}
+                          >
+                            {/* Name */}
+                            <div
+                              className="flex min-w-0 items-center gap-1.5 border-r px-2 py-1"
+                              style={{ borderColor: "var(--df-border)" }}
+                            >
+                              {isParent ? (
+                                <span className="text-xs text-muted-foreground">📁 ..</span>
+                              ) : (
+                                <>
+                                  {icon && (
+                                    <icon.icon
+                                      className={cn("h-4 w-4 shrink-0", icon.color)}
+                                    />
+                                  )}
+                                  <span className="truncate font-mono text-xs">
+                                    {entry.name}
+                                  </span>
+                                </>
                               )}
-                              <span className="truncate font-mono text-xs">{entry.name}</span>
-                            </>
-                          )}
-                        </div>
-                        {/* Size */}
-                        <div
-                          className="border-r px-2 py-1 text-right text-[0.625rem] text-muted-foreground"
-                          style={{ borderColor: "var(--df-border)" }}
-                        >
-                          {entry.is_dir ? "-" : formatSize(entry.size)}
-                        </div>
-                        {/* Permissions */}
-                        <div
-                          className="border-r px-2 py-1 font-mono text-[0.625rem] text-muted-foreground"
-                          style={{ borderColor: "var(--df-border)" }}
-                        >
-                          {entry.permissions || "-"}
-                        </div>
-                        {/* Owner */}
-                        <div className="px-2 py-1 truncate text-[0.625rem] text-muted-foreground">
-                          {entry.owner || "-"}
-                        </div>
-                        {/* Spacer */}
-                        <div />
-                      </div>
-                    </ContextMenuTrigger>
-                    {!isParent && (
-                      <ContextMenuContent>
-                        {!entry.is_dir && (
-                          <>
-                            <ContextMenuItem onSelect={() => handleClick(entry)}>
-                              <MdEdit className="mr-2 h-4 w-4" /> {t("common.open")}
-                            </ContextMenuItem>
-                            <ContextMenuItem onSelect={() => void handleDownload(entry)}>
-                              <MdDownload className="mr-2 h-4 w-4" />{" "}
-                              {t("fileExplorer.download")}
+                            </div>
+                            {/* Size */}
+                            <div
+                              className="border-r px-2 py-1 text-right text-[0.625rem] text-muted-foreground"
+                              style={{ borderColor: "var(--df-border)" }}
+                            >
+                              {entry.is_dir ? "-" : formatSize(entry.size)}
+                            </div>
+                            {/* Permissions */}
+                            <div
+                              className="border-r px-2 py-1 font-mono text-[0.625rem] text-muted-foreground"
+                              style={{ borderColor: "var(--df-border)" }}
+                            >
+                              {entry.permissions || "-"}
+                            </div>
+                            {/* Owner */}
+                            <div className="px-2 py-1 truncate text-[0.625rem] text-muted-foreground">
+                              {entry.owner || "-"}
+                            </div>
+                            {/* Spacer */}
+                            <div />
+                          </div>
+                        </ContextMenuTrigger>
+                        {/* Per-file context menu */}
+                        {!isParent && (
+                          <ContextMenuContent className="min-w-[200px]">
+                            <ContextMenuItem
+                              onSelect={() => handleDoubleClick(entry)}
+                            >
+                              <MdNoteAdd className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {t("fileExplorer.cmOpen")}
                             </ContextMenuItem>
                             <ContextMenuSeparator />
-                          </>
+                            <ContextMenuItem onSelect={refresh}>
+                              <MdRefresh className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {t("fileExplorer.cmRefresh")}
+                            </ContextMenuItem>
+                            {/* Upload submenu */}
+                            <ContextMenuSub>
+                              <ContextMenuSubTrigger>
+                                <MdUpload className="mr-2 h-4 w-4 text-muted-foreground" />
+                                {t("fileExplorer.cmUpload")}
+                              </ContextMenuSubTrigger>
+                              <ContextMenuSubContent className="w-48">
+                                <ContextMenuItem onSelect={() => void handleUploadFiles()}>
+                                  <MdUpload className="mr-2 h-4 w-4 text-muted-foreground" />
+                                  {t("fileExplorer.upload")}
+                                </ContextMenuItem>
+                                <ContextMenuItem onSelect={() => void handleUploadFolder()}>
+                                  <MdDriveFolderUpload className="mr-2 h-4 w-4 text-muted-foreground" />
+                                  {t("fileExplorer.uploadFolder")}
+                                </ContextMenuItem>
+                              </ContextMenuSubContent>
+                            </ContextMenuSub>
+                            {!entry.is_dir && (
+                              <>
+                                <ContextMenuItem onSelect={() => void handleDownload(entry)}>
+                                  <MdDownload className="mr-2 h-4 w-4 text-muted-foreground" />
+                                  {t("fileExplorer.cmDownload")}
+                                </ContextMenuItem>
+                                <ContextMenuItem onSelect={() => void handleDownloadAs(entry)}>
+                                  <MdDownload className="mr-2 h-4 w-4 text-muted-foreground" />
+                                  {t("fileExplorer.download")}...
+                                </ContextMenuItem>
+                              </>
+                            )}
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onSelect={() => void handleRename(entry)}>
+                              <MdContentCopy className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {t("fileExplorer.cmRename")}
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                              className="text-destructive"
+                              onSelect={() => void handleDelete(entry)}
+                            >
+                              <MdDelete className="mr-2 h-4 w-4" />
+                              {t("fileExplorer.cmDelete")}
+                            </ContextMenuItem>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onSelect={() => handleCopyPath(entry, "full")}>
+                              <MdContentCopy className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {t("fileExplorer.cmCopyPath")}
+                            </ContextMenuItem>
+                            <ContextMenuItem onSelect={() => handleCopyPath(entry, "name")}>
+                              <MdCopyAll className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {t("fileExplorer.cmCopyName")}
+                            </ContextMenuItem>
+                            <ContextMenuItem onSelect={() => handleCopyPath(entry, "dir")}>
+                              <MdFolderCopy className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {t("fileExplorer.cmCopyDirPath")}
+                            </ContextMenuItem>
+                          </ContextMenuContent>
                         )}
-                        <ContextMenuItem onSelect={() => void handleRename(entry)}>
-                          <MdEdit className="mr-2 h-4 w-4" /> {t("common.rename")}
-                        </ContextMenuItem>
-                        <ContextMenuSeparator />
-                        <ContextMenuItem
-                          className="text-destructive"
-                          onSelect={() => void handleDelete(entry)}
-                        >
-                          <MdDelete className="mr-2 h-4 w-4" /> {t("common.delete")}
-                        </ContextMenuItem>
-                      </ContextMenuContent>
-                    )}
-                  </ContextMenu>
-                );
-              })
-            )}
-          </div>
-        </div>
+                      </ContextMenu>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </ContextMenuTrigger>
+          {/* Blank area context menu */}
+          <ContextMenuContent className="min-w-[200px]">
+            <ContextMenuItem onSelect={refresh}>
+              <MdRefresh className="mr-2 h-4 w-4 text-muted-foreground" />
+              {t("fileExplorer.refresh")}
+            </ContextMenuItem>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>
+                <MdUpload className="mr-2 h-4 w-4 text-muted-foreground" />
+                {t("fileExplorer.cmUpload")}
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="w-48">
+                <ContextMenuItem onSelect={() => void handleUploadFiles()}>
+                  <MdUpload className="mr-2 h-4 w-4 text-muted-foreground" />
+                  {t("fileExplorer.upload")}
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => void handleUploadFolder()}>
+                  <MdDriveFolderUpload className="mr-2 h-4 w-4 text-muted-foreground" />
+                  {t("fileExplorer.uploadFolder")}
+                </ContextMenuItem>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={handleCreateFile}>
+              <MdNoteAdd className="mr-2 h-4 w-4 text-muted-foreground" />
+              {t("fileExplorer.newFile")}
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={handleCreateDir}>
+              <MdCreateNewFolder className="mr-2 h-4 w-4 text-muted-foreground" />
+              {t("fileExplorer.newFolder")}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onSelect={() => {
+                navigator.clipboard.writeText(path);
+                toast.success(t("common.copied"));
+              }}
+            >
+              <MdContentCopy className="mr-2 h-4 w-4 text-muted-foreground" />
+              {t("fileExplorer.copyDirPath")}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
 
         {/* File preview panel */}
         {filePreview && (
           <div className="flex w-[280px] shrink-0 flex-col border-l">
             <div className="shrink-0 border-b px-3 py-2">
-              <div className="truncate font-mono text-xs font-semibold">{filePreview.name}</div>
+              <div className="truncate font-mono text-xs font-semibold">
+                {filePreview.name}
+              </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3">
               {filePreview.loading ? (
@@ -577,6 +884,17 @@ export default function ContainerFileExplorer({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Status bar */}
+      <div
+        className="flex shrink-0 items-center justify-between border-t px-2 py-1 text-[0.6875rem]"
+        style={{ color: "var(--df-text-dimmed)", borderColor: "var(--df-border)" }}
+      >
+        <span>
+          {fileCount > 0 ? t("fileExplorer.totalItems", { count: fileCount }) : ""}
+        </span>
+        <span className="truncate font-mono">{path}</span>
       </div>
     </div>
   );
