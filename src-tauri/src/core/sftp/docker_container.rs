@@ -122,9 +122,11 @@ impl RemoteFs for DockerContainerFs {
     async fn home_dir(&self) -> AppResult<String> {
         let out = self.run_ok("echo $HOME").await?;
         let home = out.trim().to_string();
+        tracing::info!(home = %home, "docker_container home_dir result");
         if home.is_empty() || home.starts_with("$HOME") {
             let pwd = self.run_ok("pwd").await?;
             let pwd = pwd.trim().to_string();
+            tracing::info!(pwd = %pwd, "docker_container home_dir fallback pwd");
             if !pwd.is_empty() {
                 return Ok(pwd);
             }
@@ -135,8 +137,17 @@ impl RemoteFs for DockerContainerFs {
     }
 
     async fn list_dir(&self, path: &str) -> AppResult<Vec<FileEntry>> {
-        let inner = format!("ls -la --time-style=long-iso {} 2>/dev/null || ls -la {}", sh_quote(path), sh_quote(path));
+        // Try ls -la first (most compatible).  Use --time-style only on GNU coreutils.
+        let inner = format!("ls -la {}", sh_quote(path));
         let (stdout, stderr, exit) = self.run(&inner).await?;
+        tracing::info!(
+            path = path,
+            exit_code = ?exit,
+            stdout_len = stdout.len(),
+            stdout_preview = %stdout.chars().take(500).collect::<String>(),
+            stderr = %stderr.chars().take(200).collect::<String>(),
+            "docker_container list_dir raw output"
+        );
         if exit != Some(0) {
             return Err(AppError::Channel(format!(
                 "Failed to list directory '{}': {}",
@@ -144,7 +155,9 @@ impl RemoteFs for DockerContainerFs {
                 stderr.trim(),
             )));
         }
-        parse_ls_output(&stdout)
+        let entries = parse_ls_output(&stdout)?;
+        tracing::info!(path = path, entry_count = entries.len(), "docker_container list_dir parsed");
+        Ok(entries)
     }
 
     async fn stat(&self, path: &str) -> AppResult<FileProperties> {

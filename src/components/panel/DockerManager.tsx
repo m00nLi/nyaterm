@@ -16,8 +16,7 @@ import DockerConfirmDialog, {
   type DockerPendingAction,
 } from "@/components/dialog/docker/DockerConfirmDialog";
 import DockerContainerDetailsDialog from "@/components/dialog/docker/DockerContainerDetailsDialog";
-import ContainerFileBrowserDialog from "@/components/dialog/docker/ContainerFileBrowserDialog";
-import ContainerFileBrowserDialog from "@/components/dialog/docker/ContainerFileBrowserDialog";
+import ContainerFileExplorer from "@/components/panel/ContainerFileExplorer";
 import PanelHeader from "@/components/layout/PanelHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -452,6 +451,10 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
     [],
   );
 
+  const exitContainerBrowse = useCallback(() => {
+    setContainerFileBrowser(null);
+  }, []);
+
   const loadComposeServices = useCallback(
     async (project: DockerComposeProject) => {
       if (!activeSessionId) return;
@@ -556,6 +559,23 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
   const confirmDanger = useCallback((action: DockerPendingAction | null) => {
     setPendingAction(action);
   }, []);
+
+  // When browsing container files, show the explorer panel instead of the Docker list
+  if (containerFileBrowser && activeSessionId) {
+    return (
+      <div
+        className="nyaterm-wallpaper-transparent-surface h-full flex flex-col"
+        style={{ backgroundColor: "var(--df-bg-panel)" }}
+      >
+        <ContainerFileExplorer
+          sessionId={activeSessionId}
+          containerId={containerFileBrowser.containerId}
+          containerName={containerFileBrowser.containerName}
+          onBack={exitContainerBrowse}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -959,15 +979,6 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
           setPendingAction(null);
         }}
       />
-      {containerFileBrowser && activeSessionId && (
-        <ContainerFileBrowserDialog
-          open={true}
-          onOpenChange={(open) => !open && setContainerFileBrowser(null)}
-          sessionId={activeSessionId}
-          containerId={containerFileBrowser.containerId}
-          containerName={containerFileBrowser.containerName}
-        />
-      )}
     </div>
   );
 }
