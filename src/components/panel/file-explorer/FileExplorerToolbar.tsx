@@ -70,6 +70,9 @@ interface FileExplorerToolbarProps {
   onExpandSearch: () => void;
   onSearchQueryChange: (query: string) => void;
   onCollapseSearch: () => void;
+  isContainerMode?: boolean;
+  onUploadFromHost?: () => void;
+  onDownloadToHost?: () => void;
 }
 
 export function FileExplorerToolbar({
@@ -91,6 +94,9 @@ export function FileExplorerToolbar({
   onExpandSearch,
   onSearchQueryChange,
   onCollapseSearch,
+  isContainerMode,
+  onUploadFromHost,
+  onDownloadToHost,
 }: FileExplorerToolbarProps) {
   const { t } = useTranslation();
 
@@ -146,18 +152,58 @@ export function FileExplorerToolbar({
             <MdDriveFolderUpload className="mr-2 h-4 w-4" />
             {t("fileExplorer.uploadFolder")}
           </DropdownMenuItem>
+          {isContainerMode && onUploadFromHost && (
+            <>
+              <DropdownMenuItem onClick={onUploadFromHost}>
+                <MdUpload className="mr-2 h-4 w-4" />
+                {t("fileExplorer.cmCopyFromHost")}
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ToolbarIconButton
-        label={t("fileExplorer.downloadSelected")}
-        variant="ghost"
-        size="icon"
-        className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
-        onClick={onDownloadSelected}
-        disabled={selectedCount === 0}
-      >
-        <MdDownload className="h-4 w-4" />
-      </ToolbarIconButton>
+      {isContainerMode && onDownloadToHost ? (
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label={t("fileExplorer.downloadSelected")}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+                  disabled={selectedCount === 0}
+                >
+                  <MdDownload className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="top">{t("fileExplorer.downloadSelected")}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" className="min-w-44">
+            <DropdownMenuItem onClick={onDownloadSelected}>
+              <MdDownload className="mr-2 h-4 w-4" />
+              {t("fileExplorer.downloadSelected")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onDownloadToHost} disabled={selectedCount === 0}>
+              <MdDownload className="mr-2 h-4 w-4" />
+              {t("fileExplorer.cmCopyToHost")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <ToolbarIconButton
+          label={t("fileExplorer.downloadSelected")}
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+          onClick={onDownloadSelected}
+          disabled={selectedCount === 0}
+        >
+          <MdDownload className="h-4 w-4" />
+        </ToolbarIconButton>
+      )}
       <ToolbarIconButton
         label={t("fileExplorer.delete")}
         variant="ghost"

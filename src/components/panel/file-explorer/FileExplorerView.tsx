@@ -21,6 +21,7 @@ import {
   MdArrowDropUp,
   MdContentCopy,
   MdCreateNewFolder,
+  MdDownload,
   MdDriveFolderUpload,
   MdFolderOff,
   MdInfo,
@@ -106,6 +107,9 @@ import {
 } from "./model";
 import { useExternalFileDrop } from "./useExternalFileDrop";
 
+// Sentinel value used by handleUploadFromHost to indicate "upload to current dir"
+const PARENT_DIR_MARKER = { __marker: true } as unknown as FileEntry;
+
 const MemoizedFileExplorer = memo(FileExplorer);
 
 export default MemoizedFileExplorer;
@@ -167,6 +171,7 @@ function FileExplorer({
   const [unknownEditorEntry, setUnknownEditorEntry] = useState<FileEntry | null>(null);
   const [copyToHostEntry, setCopyToHostEntry] = useState<FileEntry | null>(null);
   const [copyFromHostEntry, setCopyFromHostEntry] = useState<FileEntry | null>(null);
+  const [copyToHostBatch, setCopyToHostBatch] = useState(false);
   const [cwdTrackingActive, setCwdTrackingActive] = useState(false);
   const [visitedHistory, setVisitedHistory] = useState<string[]>([]);
   const alwaysUploadFilesRef = useRef<Set<string>>(new Set());
@@ -1660,6 +1665,48 @@ function FileExplorer({
     [activeSessionId, containerId, copyToHostEntry, t],
   );
 
+  const handleDownloadToHostSelected = useCallback(() => {
+    if (selectedRealFiles.length === 0) return;
+    setCopyToHostBatch(true);
+  }, [selectedRealFiles.length]);
+
+  const handleCopyToHostBatchConfirm = useCallback(
+    async (hostDir: string) => {
+      if (!activeSessionId || !containerId) return;
+      if (selectedRealFiles.length === 0) {
+        setCopyToHostBatch(false);
+        return;
+      }
+      let ok = 0;
+      let fail = 0;
+      for (const entry of selectedRealFiles) {
+        const containerPath = getEntryFullPath(entry);
+        try {
+          await invoke("copy_container_file_to_host", {
+            sessionId: activeSessionId,
+            containerId,
+            containerPath,
+            hostPath: hostDir,
+          });
+          ok++;
+        } catch {
+          fail++;
+        }
+      }
+      if (fail === 0) {
+        toast.success(
+          t("fileExplorer.copyToHostSuccess", { name: `${ok} item(s)` }),
+        );
+      } else {
+        toast.error(
+          t("fileExplorer.copyToHostSuccess", { name: `${ok}/${ok + fail} item(s)` }),
+        );
+      }
+      setCopyToHostBatch(false);
+    },
+    [activeSessionId, containerId, selectedRealFiles, t],
+  );
+
   const handleCopyFromHost = useCallback(
     (entry: FileEntry) => {
       setCopyFromHostEntry(entry);
@@ -1667,10 +1714,19 @@ function FileExplorer({
     [],
   );
 
+  const handleUploadFromHost = useCallback(() => {
+    setCopyFromHostEntry(PARENT_DIR_MARKER);
+  }, []);
+
   const handleCopyFromHostConfirm = useCallback(
     async (hostFilePath: string) => {
-      if (!activeSessionId || !containerId || !copyFromHostEntry) return;
-      const containerPath = getEntryFullPath(copyFromHostEntry);
+      if (!activeSessionId || !containerId) return;
+      const isMarker = copyFromHostEntry === PARENT_DIR_MARKER;
+      const containerPath = isMarker
+        ? currentPathRef.current
+        : copyFromHostEntry
+          ? getEntryFullPath(copyFromHostEntry)
+          : currentPathRef.current;
       try {
         await invoke("copy_host_file_to_container", {
           sessionId: activeSessionId,
@@ -1678,7 +1734,8 @@ function FileExplorer({
           hostPath: hostFilePath,
           containerPath,
         });
-        toast.success(t("fileExplorer.copyFromHostSuccess", { name: copyFromHostEntry.name }));
+        const fileName = hostFilePath.split("/").filter(Boolean).pop() || hostFilePath;
+        toast.success(t("fileExplorer.copyFromHostSuccess", { name: fileName }));
         await loadDirectory(currentPathRef.current, { history: "preserve" });
       } catch (err) {
         toast.error(getErrorMessage(err));
@@ -1952,6 +2009,9 @@ function FileExplorer({
           onExpandSearch={() => setIsFileSearchExpanded(true)}
           onSearchQueryChange={setFileSearchQuery}
           onCollapseSearch={() => setIsFileSearchExpanded(false)}
+          isContainerMode={isContainerMode}
+          onUploadFromHost={isContainerMode ? handleUploadFromHost : undefined}
+          onDownloadToHost={isContainerMode ? handleDownloadToHostSelected : undefined}
         />
       )}
 
@@ -2216,8 +2276,26 @@ function FileExplorer({
                   <MdDriveFolderUpload className="mr-2 h-4 w-4" />
                   {t("fileExplorer.uploadFolder")}
                 </ContextMenuItem>
+                {isContainerMode && (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onClick={handleUploadFromHost}>
+                      <MdUpload className="mr-2 h-4 w-4" />
+                      {t("fileExplorer.cmCopyFromHost")}
+                    </ContextMenuItem>
+                  </>
+                )}
               </ContextMenuSubContent>
             </ContextMenuSub>
+            {isContainerMode && selectedRealFiles.length > 0 && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={handleDownloadToHostSelected}>
+                  <MdDownload className="mr-2 h-4 w-4" />
+                  {t("fileExplorer.cmCopyToHost")}
+                </ContextMenuItem>
+              </>
+            )}
             <ContextMenuSeparator />
             <ContextMenuItem onClick={handleNewFile}>
               <MdNoteAdd className="mr-2 h-4 w-4" />
@@ -2385,6 +2463,16 @@ function FileExplorer({
           mode="file"
           title={t("fileExplorer.copyFromHostPrompt")}
           onConfirm={(path) => void handleCopyFromHostConfirm(path)}
+        />
+      )}
+      {copyToHostBatch && activeSessionId && (
+        <RemotePathPickerDialog
+          open={true}
+          onOpenChange={(v) => !v && setCopyToHostBatch(false)}
+          sessionId={activeSessionId}
+          mode="dir"
+          title={t("fileExplorer.copyToHostPrompt")}
+          onConfirm={(path) => void handleCopyToHostBatchConfirm(path)}
         />
       )}
     </aside>
