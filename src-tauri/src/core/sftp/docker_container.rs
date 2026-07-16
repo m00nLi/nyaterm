@@ -7,7 +7,10 @@
 use super::traits::RemoteFs;
 use super::util::*;
 use crate::core::SessionManager;
-use crate::core::remote_exec::{exec_ssh_session_command, exec_ssh_session_command_with_stdin, exec_ssh_session_command_bytes, exec_ssh_session_command_with_stdin_bytes, sh_quote};
+use crate::core::remote_exec::{
+    exec_ssh_session_command, exec_ssh_session_command_bytes, exec_ssh_session_command_with_stdin,
+    exec_ssh_session_command_with_stdin_bytes, sh_quote,
+};
 use crate::error::{AppError, AppResult};
 use std::sync::Arc;
 use std::time::Duration;
@@ -89,12 +92,22 @@ impl DockerContainerFs {
     }
 
     /// Run a `docker exec` command with stdin data (for file writes).
-    async fn run_with_stdin(&self, inner: &str, stdin: &[u8]) -> AppResult<(String, String, Option<u32>)> {
-        self.run_with_stdin_timeout(inner, stdin, CONTAINER_FS_TIMEOUT).await
+    async fn run_with_stdin(
+        &self,
+        inner: &str,
+        stdin: &[u8],
+    ) -> AppResult<(String, String, Option<u32>)> {
+        self.run_with_stdin_timeout(inner, stdin, CONTAINER_FS_TIMEOUT)
+            .await
     }
 
     /// Run a `docker exec` command with stdin data using a custom timeout (for transfers).
-    async fn run_with_stdin_timeout(&self, inner: &str, stdin: &[u8], timeout: Duration) -> AppResult<(String, String, Option<u32>)> {
+    async fn run_with_stdin_timeout(
+        &self,
+        inner: &str,
+        stdin: &[u8],
+        timeout: Duration,
+    ) -> AppResult<(String, String, Option<u32>)> {
         let cmd = self.exec_cmd(inner);
         let mut full_stdin = Vec::new();
         if let Some(ref pw) = self.sudo_password {
@@ -118,7 +131,11 @@ impl DockerContainerFs {
     }
 
     /// Run a `docker exec` command and return raw bytes stdout with a custom timeout.
-    async fn run_bytes_timeout(&self, inner: &str, timeout: Duration) -> AppResult<(Vec<u8>, String, Option<u32>)> {
+    async fn run_bytes_timeout(
+        &self,
+        inner: &str,
+        timeout: Duration,
+    ) -> AppResult<(Vec<u8>, String, Option<u32>)> {
         let cmd = self.exec_cmd(inner);
         let result = if let Some(ref pw) = self.sudo_password {
             exec_ssh_session_command_with_stdin_bytes(
@@ -130,13 +147,8 @@ impl DockerContainerFs {
             )
             .await?
         } else {
-            exec_ssh_session_command_bytes(
-                &self.manager,
-                &self.session_id,
-                cmd.as_bytes(),
-                timeout,
-            )
-            .await?
+            exec_ssh_session_command_bytes(&self.manager, &self.session_id, cmd.as_bytes(), timeout)
+                .await?
         };
         Ok((result.stdout, result.stderr, result.exit_status))
     }
@@ -279,7 +291,11 @@ impl RemoteFs for DockerContainerFs {
             )));
         }
         let entries = parse_ls_output(&stdout)?;
-        tracing::info!(path = path, entry_count = entries.len(), "docker_container list_dir parsed");
+        tracing::info!(
+            path = path,
+            entry_count = entries.len(),
+            "docker_container list_dir parsed"
+        );
         Ok(entries)
     }
 
@@ -306,7 +322,9 @@ impl RemoteFs for DockerContainerFs {
     }
 
     async fn remove_file(&self, path: &str) -> AppResult<()> {
-        self.run_ok(&format!("rm -rf {}", sh_quote(path))).await?;
+        // Use `rm -r` (not -f) so write-protected files produce an error
+        // instead of being force-deleted. `-r` handles both files and dirs safely.
+        self.run_ok(&format!("rm -r {}", sh_quote(path))).await?;
         Ok(())
     }
 
@@ -322,8 +340,12 @@ impl RemoteFs for DockerContainerFs {
     }
 
     async fn create_symlink(&self, link_path: &str, target_path: &str) -> AppResult<()> {
-        self.run_ok(&format!("ln -s {} {}", sh_quote(target_path), sh_quote(link_path)))
-            .await?;
+        self.run_ok(&format!(
+            "ln -s {} {}",
+            sh_quote(target_path),
+            sh_quote(link_path)
+        ))
+        .await?;
         Ok(())
     }
 
@@ -337,14 +359,26 @@ impl RemoteFs for DockerContainerFs {
                 Some(ref group) => format!("{owner}:{group}"),
                 None => owner.clone(),
             };
-            commands.push(format!("chown {r_flag} {} {}", sh_quote(&target), sh_quote(path)));
+            commands.push(format!(
+                "chown {r_flag} {} {}",
+                sh_quote(&target),
+                sh_quote(path)
+            ));
         } else if let Some(ref group) = update.group {
-            commands.push(format!("chgrp {r_flag} {} {}", sh_quote(group), sh_quote(path)));
+            commands.push(format!(
+                "chgrp {r_flag} {} {}",
+                sh_quote(group),
+                sh_quote(path)
+            ));
         }
 
         // chmod
         if let Some(ref mode) = update.mode {
-            commands.push(format!("chmod {r_flag} {} {}", sh_quote(mode), sh_quote(path)));
+            commands.push(format!(
+                "chmod {r_flag} {} {}",
+                sh_quote(mode),
+                sh_quote(path)
+            ));
         }
 
         for cmd in &commands {
@@ -354,7 +388,9 @@ impl RemoteFs for DockerContainerFs {
     }
 
     async fn read_file_text(&self, path: &str, max_bytes: u64) -> AppResult<RemoteTextFile> {
-        let size_str = self.run_ok(&format!("wc -c < {} 2>/dev/null || echo 0", sh_quote(path))).await?;
+        let size_str = self
+            .run_ok(&format!("wc -c < {} 2>/dev/null || echo 0", sh_quote(path)))
+            .await?;
         let size: u64 = size_str.trim().parse().unwrap_or(0);
 
         let content = if size > max_bytes {
@@ -380,7 +416,9 @@ impl RemoteFs for DockerContainerFs {
         _force: bool,
     ) -> AppResult<WriteRemoteTextResult> {
         let inner = format!("cat > {}", sh_quote(path));
-        let (_stdout, stderr, exit) = self.run_with_stdin_timeout(&inner, content.as_bytes(), CONTAINER_FS_TRANSFER_TIMEOUT).await?;
+        let (_stdout, stderr, exit) = self
+            .run_with_stdin_timeout(&inner, content.as_bytes(), CONTAINER_FS_TRANSFER_TIMEOUT)
+            .await?;
         if exit != Some(0) {
             return Err(AppError::Channel(format!(
                 "Failed to write file '{}': {}",
@@ -400,7 +438,9 @@ impl RemoteFs for DockerContainerFs {
         _transfer_settings: &crate::config::TransferSettings,
         _transfer_id: Option<String>,
     ) -> AppResult<()> {
-        use super::transfer::{register_transfer, unregister_transfer, create_directory_transfer_controller};
+        use super::transfer::{
+            create_directory_transfer_controller, register_transfer, unregister_transfer,
+        };
         use tauri::Emitter;
 
         let file_name = file_name_from_path(remote_path);
@@ -415,10 +455,15 @@ impl RemoteFs for DockerContainerFs {
             0,
         );
         register_transfer(controller.clone());
-        let _ = app.emit("transfer-event", &controller.build_event("started", 0, None));
+        let _ = app.emit(
+            "transfer-event",
+            &controller.build_event("started", 0, None),
+        );
 
         let inner = format!("cat {}", sh_quote(remote_path));
-        let (stdout_bytes, stderr, exit) = self.run_bytes_timeout(&inner, CONTAINER_FS_TRANSFER_TIMEOUT).await?;
+        let (stdout_bytes, stderr, exit) = self
+            .run_bytes_timeout(&inner, CONTAINER_FS_TRANSFER_TIMEOUT)
+            .await?;
 
         let result = if exit != Some(0) {
             Err(AppError::Channel(format!(
@@ -436,10 +481,16 @@ impl RemoteFs for DockerContainerFs {
             Ok(()) => {
                 let size = stdout_bytes.len() as u64;
                 controller.update_progress(size, size);
-                let _ = app.emit("transfer-event", &controller.build_event("completed", 0, None));
+                let _ = app.emit(
+                    "transfer-event",
+                    &controller.build_event("completed", 0, None),
+                );
             }
             Err(e) => {
-                let _ = app.emit("transfer-event", &controller.build_event("error", 0, Some(e.to_string())));
+                let _ = app.emit(
+                    "transfer-event",
+                    &controller.build_event("error", 0, Some(e.to_string())),
+                );
             }
         }
         unregister_transfer(&controller.id());
@@ -455,7 +506,9 @@ impl RemoteFs for DockerContainerFs {
         _transfer_settings: &crate::config::TransferSettings,
         _transfer_id: Option<String>,
     ) -> AppResult<()> {
-        use super::transfer::{register_transfer, unregister_transfer, create_directory_transfer_controller};
+        use super::transfer::{
+            create_directory_transfer_controller, register_transfer, unregister_transfer,
+        };
         use tauri::Emitter;
 
         let local_data = tokio::fs::read(local_path)
@@ -475,10 +528,15 @@ impl RemoteFs for DockerContainerFs {
             total,
         );
         register_transfer(controller.clone());
-        let _ = app.emit("transfer-event", &controller.build_event("started", 0, None));
+        let _ = app.emit(
+            "transfer-event",
+            &controller.build_event("started", 0, None),
+        );
 
         let inner = format!("cat > {}", sh_quote(remote_path));
-        let (_stdout, stderr, exit) = self.run_with_stdin_timeout(&inner, &local_data, CONTAINER_FS_TRANSFER_TIMEOUT).await?;
+        let (_stdout, stderr, exit) = self
+            .run_with_stdin_timeout(&inner, &local_data, CONTAINER_FS_TRANSFER_TIMEOUT)
+            .await?;
 
         let result = if exit != Some(0) {
             Err(AppError::Channel(format!(
@@ -493,10 +551,16 @@ impl RemoteFs for DockerContainerFs {
         match &result {
             Ok(()) => {
                 controller.update_progress(total, total);
-                let _ = app.emit("transfer-event", &controller.build_event("completed", 0, None));
+                let _ = app.emit(
+                    "transfer-event",
+                    &controller.build_event("completed", 0, None),
+                );
             }
             Err(e) => {
-                let _ = app.emit("transfer-event", &controller.build_event("error", 0, Some(e.to_string())));
+                let _ = app.emit(
+                    "transfer-event",
+                    &controller.build_event("error", 0, Some(e.to_string())),
+                );
             }
         }
         unregister_transfer(&controller.id());
@@ -521,9 +585,24 @@ impl RemoteFs for DockerContainerFs {
             let child_local = format!("{}/{}", local_path.trim_end_matches('/'), entry.name);
 
             if entry.is_dir {
-                Box::pin(self.download_directory(app, session_id, &child_remote, &child_local, None)).await?;
+                Box::pin(self.download_directory(
+                    app,
+                    session_id,
+                    &child_remote,
+                    &child_local,
+                    None,
+                ))
+                .await?;
             } else if !entry.is_symlink {
-                self.download_file(app, session_id, &child_remote, &child_local, &Default::default(), None).await?;
+                self.download_file(
+                    app,
+                    session_id,
+                    &child_remote,
+                    &child_local,
+                    &Default::default(),
+                    None,
+                )
+                .await?;
             }
         }
         Ok(())
@@ -544,14 +623,35 @@ impl RemoteFs for DockerContainerFs {
             .await
             .map_err(|e| AppError::Channel(format!("Failed to read local dir: {e}")))?;
 
-        while let Some(entry) = entries.next_entry().await.map_err(|e| AppError::Channel(format!("Failed to read dir entry: {e}")))? {
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|e| AppError::Channel(format!("Failed to read dir entry: {e}")))?
+        {
             let child_local = entry.path();
-            let child_remote = remote_child_path(remote_path, entry.file_name().to_str().unwrap_or(""));
+            let child_remote =
+                remote_child_path(remote_path, entry.file_name().to_str().unwrap_or(""));
 
             if child_local.is_dir() {
-                Box::pin(self.upload_directory(app, session_id, child_local.to_str().unwrap_or(""), &child_remote, &Default::default(), None)).await?;
+                Box::pin(self.upload_directory(
+                    app,
+                    session_id,
+                    child_local.to_str().unwrap_or(""),
+                    &child_remote,
+                    &Default::default(),
+                    None,
+                ))
+                .await?;
             } else {
-                self.upload_file(app, session_id, child_local.to_str().unwrap_or(""), &child_remote, &Default::default(), None).await?;
+                self.upload_file(
+                    app,
+                    session_id,
+                    child_local.to_str().unwrap_or(""),
+                    &child_remote,
+                    &Default::default(),
+                    None,
+                )
+                .await?;
             }
         }
         Ok(())
@@ -695,7 +795,8 @@ fn parse_ls_date(month: &str, day: &str, time_or_year: &str) -> u64 {
         let year: i64 = time_or_year.parse().unwrap_or(1970);
         // Simple calculation (not timezone-aware, good enough for display)
         // Days since epoch * 86400
-        let days = (365 * (year - 1970) + (year - 1969) / 4 - (year - 1901) / 100 + (year - 1601) / 400
+        let days = (365 * (year - 1970) + (year - 1969) / 4 - (year - 1901) / 100
+            + (year - 1601) / 400
             + [0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][month_num as usize]
             + day as i64
             - 1) as u64;

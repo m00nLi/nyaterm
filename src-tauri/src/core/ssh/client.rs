@@ -857,10 +857,11 @@ pub(super) fn build_client_config(
         // ssh_channel_window_size_mb in TerminalSettings.
         // Clamped to 1–64 MB to match the UI range.
         window_size: {
-            let mb = if let Ok(app_settings) =
-                crate::config::load_app_settings(app)
-            {
-                app_settings.terminal.ssh_channel_window_size_mb.clamp(1, 64)
+            let mb = if let Ok(app_settings) = crate::config::load_app_settings(app) {
+                app_settings
+                    .terminal
+                    .ssh_channel_window_size_mb
+                    .clamp(1, 64)
             } else {
                 4
             };

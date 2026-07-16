@@ -115,7 +115,7 @@ pub fn run() {
             cmd::log::export_diagnostics,
             cmd::settings::get_system_fonts,
             cmd::settings::get_system_font_infos,
-            cmd::settings::read_text_file,
+            cmd::settings::read_theme_file,
             cmd::settings::list_custom_themes,
             cmd::settings::save_custom_theme,
             cmd::settings::delete_custom_theme,

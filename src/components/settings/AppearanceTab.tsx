@@ -543,8 +543,7 @@ export function AppearanceTab() {
       });
       if (!selected || Array.isArray(selected)) return;
       const filePath = selected as string;
-      const content = await invoke<string>("read_text_file", { path: filePath });
-      const parsed = JSON.parse(content) as Partial<Theme>;
+      const parsed = await invoke<Partial<Theme>>("read_theme_file", { path: filePath });
       if (!parsed.colors) {
         setThemeError(t("settings.themeImportError"));
         return;

@@ -33,7 +33,9 @@ const SUPPRESSED_VISIBLE_FALLBACK_MAX_BYTES: usize = 64 * 1024;
 /// connection without sending `CHANNEL_OPEN_FAILURE`, killing the entire
 /// transport.  Callers must be prepared for the transport to die after
 /// calling this function.
-pub(super) async fn detect_shell_type(handle: &mut client::Handle<SshHandler>) -> Option<ShellKind> {
+pub(super) async fn detect_shell_type(
+    handle: &mut client::Handle<SshHandler>,
+) -> Option<ShellKind> {
     let fut = async {
         let mut ch = handle.channel_open_session().await.ok()?;
         ch.exec(
@@ -630,25 +632,23 @@ pub(super) async fn ssh_io_loop(
     // Keep-alive string: periodically send a custom string to the shell to
     // prevent idle-timeout disconnects (similar to XShell's anti-idle feature).
     // The string is only sent when the terminal is idle (no user input).
-    let keep_alive_string: Option<Vec<u8>> = {
-        let settings = crate::config::load_app_settings(&app).ok();
-        settings
-            .as_ref()
-            .and_then(|s| s.terminal.keep_alive_string.as_ref())
-            .filter(|s| !s.is_empty())
-            .map(|s| unescape_keepalive_string(s))
-    };
-    let keep_alive_interval_secs: u64 = {
-        let settings = crate::config::load_app_settings(&app).ok();
-        settings
-            .as_ref()
-            .map(|s| s.terminal.keep_alive_interval as u64)
-            .unwrap_or(0)
-    };
+    let settings = crate::config::load_app_settings(&app).ok();
+    let keep_alive_string: Option<Vec<u8>> = settings
+        .as_ref()
+        .and_then(|s| s.terminal.keep_alive_string.as_ref())
+        .filter(|s| !s.is_empty())
+        .map(|s| unescape_keepalive_string(s));
+    let keep_alive_interval_secs: u64 = settings
+        .as_ref()
+        .map(|s| s.terminal.keep_alive_interval as u64)
+        .unwrap_or(0);
     let keep_alive_enabled = keep_alive_string.is_some() && keep_alive_interval_secs > 0;
-    let keep_alive_timer = tokio::time::sleep(
-        std::time::Duration::from_secs(if keep_alive_enabled { keep_alive_interval_secs } else { u64::MAX }),
-    );
+    let keep_alive_timer =
+        tokio::time::sleep(std::time::Duration::from_secs(if keep_alive_enabled {
+            keep_alive_interval_secs
+        } else {
+            u64::MAX
+        }));
     tokio::pin!(keep_alive_timer);
 
     let close_reason = loop {
@@ -1273,11 +1273,26 @@ fn unescape_keepalive_string(s: &str) -> Vec<u8> {
     while i < bytes.len() {
         if bytes[i] == b'\\' && i + 1 < bytes.len() {
             match bytes[i + 1] {
-                b'n' => { out.push(b'\n'); i += 2; }
-                b'r' => { out.push(b'\r'); i += 2; }
-                b't' => { out.push(b'\t'); i += 2; }
-                b'\\' => { out.push(b'\\'); i += 2; }
-                b'0' => { out.push(0x00); i += 2; }
+                b'n' => {
+                    out.push(b'\n');
+                    i += 2;
+                }
+                b'r' => {
+                    out.push(b'\r');
+                    i += 2;
+                }
+                b't' => {
+                    out.push(b'\t');
+                    i += 2;
+                }
+                b'\\' => {
+                    out.push(b'\\');
+                    i += 2;
+                }
+                b'0' => {
+                    out.push(0x00);
+                    i += 2;
+                }
                 b'x' if i + 3 < bytes.len() => {
                     if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 2..i + 4]) {
                         if let Ok(byte_val) = u8::from_str_radix(hex_str, 16) {
@@ -1289,7 +1304,10 @@ fn unescape_keepalive_string(s: &str) -> Vec<u8> {
                     out.push(bytes[i]);
                     i += 1;
                 }
-                _ => { out.push(bytes[i]); i += 1; }
+                _ => {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
             }
         } else {
             out.push(bytes[i]);

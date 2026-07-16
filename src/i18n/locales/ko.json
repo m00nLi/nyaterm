@@ -218,7 +218,13 @@
     "seconds": "초",
     "unknownWindowType": "알 수 없는 창 유형",
     "weeks": "주",
-    "years": "년"
+    "years": "년",
+    "back": "뒤로",
+    "deleteSuccess": "삭제됨",
+    "empty": "비어 있음",
+    "open": "열기",
+    "rename": "이름 변경",
+    "renameSuccess": "이름이 변경됨"
   },
   "credentialAutofill": {
     "dismiss": "닫기",
@@ -431,7 +437,12 @@
     "workingDir": "작업 디렉터리",
     "workingDirPlaceholder": "예: C:\\Projects 또는 ~/workspace",
     "x11Forwarding": "X11 포워딩",
-    "x11ForwardingDesc": "SSH를 통해 원격 그래픽 애플리케이션을 로컬 X 서버에 표시할 수 있도록 허용합니다."
+    "x11ForwardingDesc": "SSH를 통해 원격 그래픽 애플리케이션을 로컬 X 서버에 표시할 수 있도록 허용합니다.",
+    "hostFormatHint": "user@host 또는 user@host:port를 입력하여 사용자 이름과 포트를 자동으로 채울 수 있습니다",
+    "hostPlaceholder": "192.168.1.100 또는 user@host:port",
+    "iconAutoDetect": "자동 감지",
+    "iconAutoDetectRemoteStatsDisabledTooltip": "원격 리소스 통계가 필요합니다.",
+    "iconAutoDetectTooltip": "원격 시스템 정보에서 업데이트합니다."
   },
   "dockerManager": {
     "actionRunning": "Docker 작업 실행 중...",
@@ -518,7 +529,16 @@
     "up": "Up",
     "volume": "볼륨",
     "volumeDriver": "드라이버 {{driver}}",
-    "volumes": "볼륨"
+    "volumes": "볼륨",
+    "back": "뒤로",
+    "containerFiles": "컨테이너 파일",
+    "containerFilesError": "컨테이너 파일 탐색 실패",
+    "download": "다운로드",
+    "downloadSuccess": "{{name}}에 다운로드됨",
+    "fileCreated": "파일이 생성됨",
+    "folderCreated": "폴더가 생성됨",
+    "forward": "앞으로",
+    "home": "홈"
   },
   "dockerSudo": {
     "description": "\"{{name}}\"에서 Docker 소켓에 접근하려면 sudo가 필요합니다.",
@@ -570,8 +590,10 @@
     "binaryOpenExternal": "바이너리 파일은 외부 편집기로 엽니다.",
     "clearSearch": "검색 지우기",
     "cmCopyDirPath": "디렉터리 경로 복사",
+    "cmCopyFromHost": "호스트에서 업로드",
     "cmCopyName": "이름 복사",
     "cmCopyPath": "경로 복사",
+    "cmCopyToHost": "호스트로 다운로드",
     "cmDelete": "삭제",
     "cmDownload": "다운로드...",
     "cmMove": "이동...",
@@ -588,13 +610,11 @@
     "cmUpload": "여기에 업로드...",
     "connectToSession": "연결하여 파일을 탐색하세요",
     "copyDirPath": "디렉터리 경로 복사",
-    "cmCopyToHost": "호스트로 다운로드",
-    "copyToHostPrompt": "원격 호스트의 대상 디렉터리를 선택하세요",
-    "copyToHostSuccess": "{{name}}을(를) 호스트로 복사했습니다",
-    "copyToHostPartial": "{{name}}을(를) 호스트로 복사했습니다 (일부 실패)",
-    "cmCopyFromHost": "호스트에서 업로드",
     "copyFromHostPrompt": "업로드할 원격 호스트의 파일을 선택하세요",
     "copyFromHostSuccess": "{{name}}을(를) 호스트에서 복사했습니다",
+    "copyToHostPartial": "{{name}}을(를) 호스트로 복사했습니다 (일부 실패)",
+    "copyToHostPrompt": "원격 호스트의 대상 디렉터리를 선택하세요",
+    "copyToHostSuccess": "{{name}}을(를) 호스트로 복사했습니다",
     "cwdTrackingUnavailable": "경로 동기화를 사용할 수 없습니다",
     "delete": "삭제",
     "deleteConfirmHint": "Enter를 눌러 확인하거나 삭제를 클릭하세요.",
@@ -688,7 +708,23 @@
     "upload": "파일 업로드",
     "uploadFolder": "폴더 업로드",
     "uploadOnce": "한 번만 업로드",
-    "uploadPrompt": "원격 파일이 변경되었습니다. 변경 사항을 업로드할까요?"
+    "uploadPrompt": "원격 파일이 변경되었습니다. 변경 사항을 업로드할까요?",
+    "back": "뒤로",
+    "browseFiles": "파일 탐색",
+    "clickToBrowse": "파일 브라우저가 연결되지 않음",
+    "download": "다운로드",
+    "downloadSuccess": "{{name}}에 다운로드됨",
+    "fileCreated": "파일이 생성됨",
+    "folderCreated": "폴더가 생성됨",
+    "forward": "앞으로",
+    "home": "홈",
+    "uploadSuccess": "{{count}}개 항목 업로드됨"
+  },
+  "filePicker": {
+    "description": "원격 호스트의 경로를 탐색하고 선택하세요",
+    "noFileSelected": "파일을 선택하세요",
+    "selectDir": "디렉터리 선택",
+    "selectFile": "파일 선택"
   },
   "fileTransfer": {
     "cancel": "취소",
@@ -974,7 +1010,8 @@
     "resourceMonitorNoSession": "SSH로 연결하여 리소스를 확인하세요",
     "savedConnections": "연결",
     "serialSend": "명령 전송",
-    "syncBackupHistory": "클라우드 동기화"
+    "syncBackupHistory": "클라우드 동기화",
+    "zellijManager": "Zellij"
   },
   "passwordManager": {
     "add": "비밀번호 추가",
@@ -1195,7 +1232,9 @@
     "terminalPath": "터미널 경로",
     "user": "사용자",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "작업 디렉터리"
+    "workingDir": "작업 디렉터리",
+    "deleteSelected": "선택 항목 삭제",
+    "deleteSelectedConfirm": "선택한 {{count}}개 연결을 삭제하시겠습니까? 되돌릴 수 없습니다."
   },
   "secretUnlock": {
     "emptySecret": "(비어 있음)",
@@ -1837,7 +1876,32 @@
     "wordSeparatorsDesc": "더블 클릭 시 단어를 구분하는 문자입니다.",
     "x11Display": "로컬 X11 DISPLAY",
     "x11DisplayDesc": "로컬 X 서버가 필요합니다. Windows는 VcXsrv/Xming, macOS는 XQuartz, Linux는 보통 Xorg/Xwayland를 사용할 수 있습니다.",
-    "x11DisplayPlaceholder": "Windows: localhost:0 / Linux/macOS: :0"
+    "x11DisplayPlaceholder": "Windows: localhost:0 / Linux/macOS: :0",
+    "deleteTheme": "테마 삭제",
+    "hidePassphrase": "패스프레이즈 숨기기",
+    "importTheme": "테마 가져오기",
+    "keepAliveString": "Keep-Alive 문자열",
+    "keepAliveStringDesc": "유휴 시간 동안 SSH 셸에 사용자 지정 문자열을 전송하여 유휴 연결 끊김을 방지합니다 (XShell anti-idle와 유사). 비워 두면 프로토콜 수준 keep-alive만 사용합니다. 이스케이프 시퀀스 지원: \\n (LF), \\r (CR), \\t (TAB), \\xNN (16진수).",
+    "keepAliveStringPlaceholder": "예: \\n",
+    "privateKey": "개인 키",
+    "privateKeyDialogTitle": "개인 키",
+    "privateKeyEmpty": "(비어 있음)",
+    "privateKeyLoadFailed": "개인 키 로드 실패.",
+    "showPassphrase": "패스프레이즈 표시",
+    "showZellijManager": "Zellij 관리자 표시",
+    "showZellijManagerDesc": "오른쪽 사이드바에 Zellij 세션 관리자 패널을 표시합니다.",
+    "sshChannelWindowSize": "SSH 채널 윈도우 크기 (MB)",
+    "sshChannelWindowSizeDesc": "흐름 제어 응답을 기다리기 전에 원격에서 전송할 수 있는 데이터 양을 제어합니다. 값이 클수록 대기 시간이 긴 링크의 처리량이 향상되고, 값이 작을수록 경량 SSH 서버(예: dropbear)와의 호환성이 향상됩니다. 기본값: 4.",
+    "themeImportError": "잘못된 테마 파일입니다. name과 colors 필드가 있는 JSON이 필요합니다.",
+    "viewPrivateKey": "개인 키 보기",
+    "windowTransparency": "투명도",
+    "windowTransparencyBlur": "아크릴 재질 활성화",
+    "windowTransparencyBlurDesc": "투명 창 뒤에 시스템 아크릴 블러 재질을 추가합니다.",
+    "windowTransparencyDesc": "창 배경 불투명도를 설정합니다.",
+    "windowTransparencyOpacity": "배경 불투명도",
+    "windowTransparencyOpacityDesc": "100%는 불투명, 0%는 완전 투명입니다.",
+    "zellijManagerInterval": "Zellij 관리자 새로고침 간격 (초)",
+    "zellijManagerIntervalDesc": "Zellij 세션 데이터를 새로고침하는 간격입니다."
   },
   "sshAuth": {
     "addKey": "SSH 키 추가",
@@ -1864,7 +1928,9 @@
     "selectKey": "키 선택",
     "submit": "계속",
     "title": "SSH 인증",
-    "updateSavedPassword": "선택한 저장된 비밀번호 업데이트"
+    "updateSavedPassword": "선택한 저장된 비밀번호 업데이트",
+    "loadingPasswords": "저장된 비밀번호 로드 중...",
+    "refreshPasswords": "저장된 비밀번호 새로고침"
   },
   "statusBar": {
     "cpuUsage": "CPU 사용량",
@@ -2130,10 +2196,23 @@
     "sftpProbeSkipped": "SFTP 채널이 사용 중이라 충돌 감지를 건너뛰고 ZMODEM으로 업로드합니다",
     "uploading": "보내는 중: {{fileName}} ({{percent}}%)"
   },
-  "filePicker": {
-    "description": "원격 호스트의 경로를 탐색하고 선택하세요",
-    "selectDir": "디렉터리 선택",
-    "selectFile": "파일 선택",
-    "noFileSelected": "파일을 선택하세요"
+  "zellijManager": {
+    "attach": "연결",
+    "attachHint": "터미널에서 이 세션에 연결",
+    "commandSent": "터미널에 명령이 전송됨",
+    "created": "{{time}}에 생성됨",
+    "delete": "세션 삭제",
+    "exited": "종료됨",
+    "fetchError": "Zellij 세션 가져오기 실패",
+    "kill": "세션 강제 종료",
+    "newSession": "새 세션",
+    "newSessionPlaceholder": "세션 이름 (선택 사항)",
+    "noSession": "Zellij 세션을 보려면 SSH로 연결하세요",
+    "noSessions": "세션 없음",
+    "notInstalled": "원격 호스트에 Zellij가 설치되어 있지 않습니다",
+    "running": "실행 중",
+    "sessionDeleted": "세션 \"{{name}}\"이(가) 삭제됨",
+    "sessionKilled": "세션 \"{{name}}\"이(가) 강제 종료됨",
+    "title": "Zellij 세션"
   }
 }

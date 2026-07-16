@@ -1348,7 +1348,14 @@ pub async fn copy_container_file_to_host(
     container_path: String,
     host_path: String,
 ) -> AppResult<()> {
-    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    let fs = make_container_fs(
+        &app,
+        state.inner(),
+        sudo_state.inner(),
+        &session_id,
+        &container_id,
+    )
+    .await?;
     fs.cp_to_host(&container_path, &host_path).await
 }
 
@@ -1363,7 +1370,14 @@ pub async fn copy_host_file_to_container(
     host_path: String,
     container_path: String,
 ) -> AppResult<()> {
-    let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, &container_id).await?;
+    let fs = make_container_fs(
+        &app,
+        state.inner(),
+        sudo_state.inner(),
+        &session_id,
+        &container_id,
+    )
+    .await?;
     fs.cp_from_host(&host_path, &container_path).await
 }
 

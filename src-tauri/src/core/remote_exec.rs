@@ -116,9 +116,9 @@ async fn get_or_create_independent_handle(
     // Check the cache first — avoid holding the session lock during connect.
     let (ssh_config, app, cached_handle) = {
         let sessions = manager.sessions.lock().await;
-        let session = sessions
-            .get(session_id)
-            .ok_or_else(|| AppError::SessionNotFound(format!("Session '{session_id}' not found")))?;
+        let session = sessions.get(session_id).ok_or_else(|| {
+            AppError::SessionNotFound(format!("Session '{session_id}' not found"))
+        })?;
 
         let ssh_config = session
             .ssh_config
@@ -140,18 +140,20 @@ async fn get_or_create_independent_handle(
         tracing::info!(session_id, "Cached aux exec handle is closed, reconnecting");
     }
 
-    let (config, app) = (ssh_config.ok_or_else(|| AppError::Config(
-        "No SSH config available for independent connection".to_string(),
-    ))?, app.ok_or_else(|| AppError::Config(
-        "No app handle available".to_string(),
-    ))?);
+    let (config, app) = (
+        ssh_config.ok_or_else(|| {
+            AppError::Config("No SSH config available for independent connection".to_string())
+        })?,
+        app.ok_or_else(|| AppError::Config("No app handle available".to_string()))?,
+    );
 
     // Check if the server is known to not support exec channels.
     // Non-compliant servers (e.g. CLOUDBILITY-4.14) kill the SSH transport
     // when an exec channel is opened, even on a separate connection.
     // Skip the connection attempt entirely to avoid wasting time and
     // generating error spam.
-    if let Some(false) = crate::core::ssh::get_cached_exec_support(&config.host, config.port).await {
+    if let Some(false) = crate::core::ssh::get_cached_exec_support(&config.host, config.port).await
+    {
         tracing::info!(
             session_id,
             host = %config.host,
@@ -164,7 +166,10 @@ async fn get_or_create_independent_handle(
     }
 
     // Log the config state for debugging auxiliary connection issues.
-    let has_password = matches!(&config.auth, crate::core::ssh::SshAuth::Password { password: Some(_) });
+    let has_password = matches!(
+        &config.auth,
+        crate::core::ssh::SshAuth::Password { password: Some(_) }
+    );
     tracing::info!(
         session_id,
         host = %config.host,

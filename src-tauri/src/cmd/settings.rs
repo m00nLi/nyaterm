@@ -56,9 +56,14 @@ pub async fn get_system_font_infos() -> Vec<FontInfo> {
 }
 
 #[tauri::command]
-pub fn read_text_file(path: String) -> AppResult<String> {
-    std::fs::read_to_string(&path)
-        .map_err(|e| AppError::Config(format!("Failed to read file {path}: {e}")))
+pub fn read_theme_file(path: String) -> AppResult<serde_json::Value> {
+    // Read and parse the file as JSON before returning. This ensures only
+    // valid JSON is returned (used for theme import), preventing arbitrary
+    // file reads of sensitive data like ~/.ssh/id_rsa.
+    let content = std::fs::read_to_string(&path)
+        .map_err(|e| AppError::Config(format!("Failed to read file {path}: {e}")))?;
+    serde_json::from_str::<serde_json::Value>(&content)
+        .map_err(|e| AppError::Config(format!("File is not valid JSON: {e}")))
 }
 
 #[tauri::command]
@@ -372,7 +377,8 @@ fn merge_keyword_highlight_rules(
 
 #[tauri::command]
 pub fn list_custom_themes() -> AppResult<Vec<serde_json::Value>> {
-    let config: CustomThemesConfig = storage::load_settings_doc(storage::SettingsDocKey::CustomThemes)?;
+    let config: CustomThemesConfig =
+        storage::load_settings_doc(storage::SettingsDocKey::CustomThemes)?;
     Ok(config.themes)
 }
 
@@ -392,9 +398,11 @@ pub fn save_custom_theme(theme: serde_json::Value) -> AppResult<String> {
     storage::update_settings_doc::<CustomThemesConfig, (), _>(
         storage::SettingsDocKey::CustomThemes,
         |config| {
-            if let Some(existing) = config.themes.iter_mut().find(|t| {
-                t.get("id").and_then(|v| v.as_str()) == Some(&id)
-            }) {
+            if let Some(existing) = config
+                .themes
+                .iter_mut()
+                .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(&id))
+            {
                 *existing = theme.clone();
             } else {
                 config.themes.push(theme.clone());
@@ -410,9 +418,9 @@ pub fn delete_custom_theme(id: String) -> AppResult<()> {
     storage::update_settings_doc::<CustomThemesConfig, (), _>(
         storage::SettingsDocKey::CustomThemes,
         |config| {
-            config.themes.retain(|t| {
-                t.get("id").and_then(|v| v.as_str()) != Some(&id)
-            });
+            config
+                .themes
+                .retain(|t| t.get("id").and_then(|v| v.as_str()) != Some(&id));
             Ok(())
         },
     )
