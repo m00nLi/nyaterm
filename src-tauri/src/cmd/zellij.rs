@@ -1,6 +1,10 @@
 use crate::core::SessionManager;
-use crate::core::monitoring::zellij::{ZELLIJ_OVERVIEW_SCRIPT, ZellijOverview, parse_zellij_overview_output};
-use crate::core::remote_exec::{RemoteCommandOutput, ensure_success, exec_ssh_session_command, sh_quote};
+use crate::core::monitoring::zellij::{
+    ZELLIJ_OVERVIEW_SCRIPT, ZellijOverview, parse_zellij_overview_output,
+};
+use crate::core::remote_exec::{
+    RemoteCommandOutput, ensure_success, exec_ssh_session_command, sh_quote,
+};
 use crate::error::AppResult;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,7 +34,13 @@ pub async fn zellij_kill_session(
     session_name: String,
 ) -> AppResult<RemoteCommandOutput> {
     let command = format!("zellij kill-session {}", sh_quote(&session_name));
-    run_zellij_action(state.inner(), &session_id, &command, "Zellij kill-session failed").await
+    run_zellij_action(
+        state.inner(),
+        &session_id,
+        &command,
+        "Zellij kill-session failed",
+    )
+    .await
 }
 
 #[tauri::command]
@@ -40,7 +50,13 @@ pub async fn zellij_delete_session(
     session_name: String,
 ) -> AppResult<RemoteCommandOutput> {
     let command = format!("zellij delete-session {}", sh_quote(&session_name));
-    run_zellij_action(state.inner(), &session_id, &command, "Zellij delete-session failed").await
+    run_zellij_action(
+        state.inner(),
+        &session_id,
+        &command,
+        "Zellij delete-session failed",
+    )
+    .await
 }
 
 async fn run_zellij_action(

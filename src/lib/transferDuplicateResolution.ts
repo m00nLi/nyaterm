@@ -10,11 +10,13 @@ import type { FileEntry, FileProperties } from "@/types/global";
 async function remotePathExists(
   sessionId: string,
   path: string,
+  containerId?: string,
 ): Promise<{ exists: boolean; isDirectory: boolean }> {
   try {
     const props = await invoke<FileProperties>("get_file_properties", {
       sessionId,
       path,
+      containerId,
     });
     return { exists: true, isDirectory: props.is_dir };
   } catch {
@@ -28,6 +30,7 @@ async function remotePathExists(
       const entries = await invoke<FileEntry[]>("list_remote_dir", {
         sessionId,
         path: parentDir,
+        containerId,
       });
       const entry = entries.find((item) => item.name === fileName);
       if (entry) {
@@ -79,8 +82,13 @@ async function resolveRemoteUploadConflict(params: {
   isDirectory: boolean;
   duplicateStrategy: string;
   allowApplyToTask?: boolean;
+  containerId?: string;
 }): Promise<"include" | "skip" | "includeAndOverwriteRemaining"> {
-  const { exists, isDirectory } = await remotePathExists(params.sessionId, params.remotePath);
+  const { exists, isDirectory } = await remotePathExists(
+    params.sessionId,
+    params.remotePath,
+    params.containerId,
+  );
   if (!exists) {
     return "include";
   }
@@ -129,6 +137,7 @@ export async function filterEnqueueUploadRequests(
       isDirectory: request.kind === "directory",
       duplicateStrategy,
       allowApplyToTask,
+      containerId: request.containerId,
     });
 
     if (decision === "skip") {

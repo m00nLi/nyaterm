@@ -225,11 +225,9 @@ export function useActivityBarController({
       processManager: { icon: <MdListAlt />, tooltip: t("panel.processManager") },
       dockerManager: { icon: <SiDocker />, tooltip: t("panel.dockerManager") },
       zellijManager: {
-      icon: (
-        <img src="/icons/zellij-logo.png" alt="Zellij" className="size-[18px]" />
-      ),
-      tooltip: t("panel.zellijManager"),
-     },
+        icon: <img src="/icons/zellij-logo.png" alt="Zellij" className="size-[18px]" />,
+        tooltip: t("panel.zellijManager"),
+      },
       quickCmdBar: { icon: <MdBolt />, tooltip: t("panel.quickCommands") },
       serialSend: { icon: <MdSend />, tooltip: t("panel.serialSend", "Command Send") },
       recording: {

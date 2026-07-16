@@ -1161,6 +1161,12 @@ export interface FileExplorerProps {
   activeSessionId: string | null;
   activeSessionType: SessionType | null;
   activeConnectionId?: string | null;
+  /** When set, the file explorer operates inside a Docker container via `docker exec`. */
+  containerId?: string | null;
+  /** Container display name for the panel header (container mode only). */
+  containerName?: string | null;
+  /** Called when the user exits container browse mode. */
+  onExitContainer?: () => void;
 }
 
 export interface WebdavSyncSettings {

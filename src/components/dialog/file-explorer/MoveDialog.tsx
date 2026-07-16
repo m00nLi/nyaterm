@@ -18,6 +18,7 @@ export interface MoveDialogData {
   sessionId: string;
   oldPath: string;
   name: string;
+  containerId?: string;
 }
 
 interface MoveDialogProps {
@@ -47,6 +48,7 @@ export default function MoveDialog({ data, onClose, onSuccess }: MoveDialogProps
         sessionId: data.sessionId,
         oldPath: data.oldPath,
         newPath: dialogInput,
+        containerId: data.containerId,
       });
       onSuccess();
       onClose();

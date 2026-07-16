@@ -5,6 +5,7 @@
 //! The upper layers and the frontend never need to know which protocol is in use.
 
 mod cache;
+pub(crate) mod docker_container;
 pub(crate) mod duplicate;
 mod scp_enhanced;
 mod scp_normal;
@@ -210,10 +211,7 @@ impl AutoRemoteFs {
 // Public API functions called by cmd/sftp.rs
 // ---------------------------------------------------------------------------
 
-async fn get_ssh_info(
-    manager: &SessionManager,
-    session_id: &str,
-) -> AppResult<SftpConnectionInfo> {
+async fn get_ssh_info(manager: &SessionManager, session_id: &str) -> AppResult<SftpConnectionInfo> {
     let sessions = manager.sessions.lock().await;
     let session = sessions
         .get(session_id)
@@ -226,7 +224,12 @@ async fn get_ssh_info(
 
     let (ssh_config, host, port, username) = if let Some(ref cfg_any) = session.ssh_config {
         if let Some(cfg) = cfg_any.downcast_ref::<crate::core::ssh::SshConfig>() {
-            (Some(cfg.clone()), cfg.host.clone(), cfg.port, cfg.username.clone())
+            (
+                Some(cfg.clone()),
+                cfg.host.clone(),
+                cfg.port,
+                cfg.username.clone(),
+            )
         } else {
             (None, "unknown".to_string(), 22, "unknown".to_string())
         }
@@ -292,7 +295,8 @@ async fn get_or_create_auto_fs(
                 );
                 return Err(AppError::Channel(
                     "Could not establish an independent SSH connection for the file browser. \
-                     The terminal session is not affected.".to_string()
+                     The terminal session is not affected."
+                        .to_string(),
                 ));
             }
         }
@@ -301,11 +305,16 @@ async fn get_or_create_auto_fs(
         // normal SSH sessions.  Return an error rather than risk the
         // shared connection.
         return Err(AppError::Config(
-            "SSH config or app handle unavailable for SFTP".to_string()
+            "SSH config or app handle unavailable for SFTP".to_string(),
         ));
     };
 
-    let auto_fs = Arc::new(AutoRemoteFs::new(ssh_handle, &info.host, info.port, &info.username));
+    let auto_fs = Arc::new(AutoRemoteFs::new(
+        ssh_handle,
+        &info.host,
+        info.port,
+        &info.username,
+    ));
 
     {
         let mut sessions = manager.sessions.lock().await;
@@ -714,7 +723,7 @@ mod tests {
                 ssh_handle: None,
                 cwd: Arc::new(Mutex::new(None)),
                 remote_fs: None,
-        aux_exec_handle: Default::default(),
+                aux_exec_handle: Default::default(),
             })
             .await;
 

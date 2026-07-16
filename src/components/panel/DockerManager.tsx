@@ -17,6 +17,7 @@ import DockerConfirmDialog, {
 } from "@/components/dialog/docker/DockerConfirmDialog";
 import DockerContainerDetailsDialog from "@/components/dialog/docker/DockerContainerDetailsDialog";
 import PanelHeader from "@/components/layout/PanelHeader";
+import FileExplorer from "@/components/panel/file-explorer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -438,6 +439,19 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
     [activeSessionId, executeTerminalCommand],
   );
 
+  const [containerFileBrowser, setContainerFileBrowser] = useState<{
+    containerId: string;
+    containerName: string;
+  } | null>(null);
+
+  const browseContainerFiles = useCallback((containerId: string, containerName: string) => {
+    setContainerFileBrowser({ containerId, containerName });
+  }, []);
+
+  const exitContainerBrowse = useCallback(() => {
+    setContainerFileBrowser(null);
+  }, []);
+
   const loadComposeServices = useCallback(
     async (project: DockerComposeProject) => {
       if (!activeSessionId) return;
@@ -542,6 +556,24 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
   const confirmDanger = useCallback((action: DockerPendingAction | null) => {
     setPendingAction(action);
   }, []);
+
+  // When browsing container files, show the FileExplorer panel instead of the Docker list
+  if (containerFileBrowser && activeSessionId) {
+    return (
+      <div
+        className="nyaterm-wallpaper-transparent-surface h-full flex flex-col"
+        style={{ backgroundColor: "var(--df-bg-panel)" }}
+      >
+        <FileExplorer
+          activeSessionId={activeSessionId}
+          activeSessionType="SSH"
+          containerId={containerFileBrowser.containerId}
+          containerName={containerFileBrowser.containerName}
+          onExitContainer={exitContainerBrowse}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -661,6 +693,7 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
                       )}
                       onDetails={() => setSelectedContainer(container)}
                       onEnter={() => void enterContainer(container.id)}
+                      onBrowseFiles={() => browseContainerFiles(container.id, container.name)}
                       onLogs={() => void sendContainerLogs(container)}
                       onAction={(action) => {
                         if (action === "kill" || action === "remove") {
@@ -1407,6 +1440,7 @@ function ContainerRow({
   container,
   onDetails,
   onEnter,
+  onBrowseFiles,
   onLogs,
   onAction,
   pendingAction,
@@ -1414,6 +1448,7 @@ function ContainerRow({
   container: DockerContainer;
   onDetails: () => void;
   onEnter: () => void;
+  onBrowseFiles: () => void;
   onLogs: () => void;
   onAction: (action: string) => void;
   pendingAction?: string | null;
@@ -1456,6 +1491,7 @@ function ContainerRow({
           pending={pending}
           running={running}
           onEnter={onEnter}
+          onBrowseFiles={onBrowseFiles}
           onLogs={onLogs}
           onAction={onAction}
         />
@@ -1468,12 +1504,14 @@ function DockerActionMenu({
   pending,
   running,
   onEnter,
+  onBrowseFiles,
   onLogs,
   onAction,
 }: {
   pending: boolean;
   running: boolean;
   onEnter: () => void;
+  onBrowseFiles: () => void;
   onLogs: () => void;
   onAction: (action: string) => void;
 }) {
@@ -1499,6 +1537,9 @@ function DockerActionMenu({
         <DropdownMenuItem onSelect={onLogs}>{t("dockerManager.logs")}</DropdownMenuItem>
         <DropdownMenuItem disabled={!running} onSelect={onEnter}>
           {t("dockerManager.enter")}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!running} onSelect={onBrowseFiles}>
+          {t("dockerManager.browseFiles")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={pending || running} onSelect={() => onAction("start")}>

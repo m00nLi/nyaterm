@@ -425,6 +425,7 @@ export interface RemoteFileEditorWindowData {
   name: string;
   size: number;
   mtime: number;
+  containerId?: string;
 }
 
 export function openRemoteFileEditor(data: RemoteFileEditorWindowData) {
@@ -442,11 +443,17 @@ export function openRemoteFileEditor(data: RemoteFileEditorWindowData) {
   }).then((win) => {
     const payload = { targetLabel: label, data };
     emit("remote-file-editor-open", payload);
+    // On Linux/WebkitGTK, setFocus() alone may not raise the window above
+    // the parent.  Temporarily toggle always-on-top to force it to the front.
+    void win.setAlwaysOnTop(true).catch(() => {});
     window.setTimeout(() => {
       void win.show().catch(() => {});
       void win.setFocus().catch(() => {});
       emit("remote-file-editor-open", payload);
     }, 120);
+    window.setTimeout(() => {
+      void win.setAlwaysOnTop(false).catch(() => {});
+    }, 500);
     return win;
   });
 }

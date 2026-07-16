@@ -1475,7 +1475,7 @@ mod tests {
                 ssh_handle: None,
                 cwd: Arc::new(Mutex::new(None)),
                 remote_fs: None,
-        aux_exec_handle: Default::default(),
+                aux_exec_handle: Default::default(),
             })
             .await;
 

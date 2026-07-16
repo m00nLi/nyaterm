@@ -1309,6 +1309,78 @@ fn normalize_compose_service_action(action: &str) -> AppResult<&'static str> {
     }
 }
 
+use crate::core::sftp::docker_container::DockerContainerFs;
+
+/// Resolve the docker command mode (plain / sudo) for this session+container,
+/// then construct a `DockerContainerFs` backend.
+pub async fn make_container_fs(
+    app: &tauri::AppHandle,
+    manager: &Arc<SessionManager>,
+    sudo_manager: &Arc<DockerSudoManager>,
+    session_id: &str,
+    container_id: &str,
+) -> AppResult<DockerContainerFs> {
+    let mode = probe_container_access(app, manager, sudo_manager, session_id, container_id).await?;
+    let (docker_prefix, sudo_password) = match mode {
+        DockerCommandMode::Plain => (DOCKER_PLAIN.to_string(), None),
+        DockerCommandMode::SudoNoPassword => (DOCKER_SUDO_NON_INTERACTIVE.to_string(), None),
+        DockerCommandMode::SudoPassword { password } => {
+            (DOCKER_SUDO_STDIN_TERMINAL.to_string(), Some(password))
+        }
+    };
+    Ok(DockerContainerFs::new(
+        manager.clone(),
+        session_id.to_string(),
+        container_id.to_string(),
+        docker_prefix,
+        sudo_password,
+    ))
+}
+
+/// Copy a file from inside a Docker container to a path on the remote SSH host.
+#[tauri::command]
+pub async fn copy_container_file_to_host(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    container_path: String,
+    host_path: String,
+) -> AppResult<()> {
+    let fs = make_container_fs(
+        &app,
+        state.inner(),
+        sudo_state.inner(),
+        &session_id,
+        &container_id,
+    )
+    .await?;
+    fs.cp_to_host(&container_path, &host_path).await
+}
+
+/// Copy a file from the remote SSH host into a Docker container.
+#[tauri::command]
+pub async fn copy_host_file_to_container(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<SessionManager>>,
+    sudo_state: tauri::State<'_, Arc<DockerSudoManager>>,
+    session_id: String,
+    container_id: String,
+    host_path: String,
+    container_path: String,
+) -> AppResult<()> {
+    let fs = make_container_fs(
+        &app,
+        state.inner(),
+        sudo_state.inner(),
+        &session_id,
+        &container_id,
+    )
+    .await?;
+    fs.cp_from_host(&host_path, &container_path).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

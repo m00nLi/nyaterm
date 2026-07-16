@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useApp } from "@/context/AppContext";
+import { useTheme } from "@/context/ThemeContext";
 import {
   BACKGROUND_IMAGE_FITS,
   clampOpacity,
@@ -33,7 +34,6 @@ import {
   MIN_TERMINAL_FONT_SIZE,
 } from "@/lib/terminalFontSize";
 import { getAllThemes, isCustomTheme, type Theme, type ThemeColors } from "@/lib/themes";
-import { useTheme } from "@/context/ThemeContext";
 import type { AppearanceSettings } from "@/types/global";
 import {
   SettingFieldGrid,
@@ -543,8 +543,7 @@ export function AppearanceTab() {
       });
       if (!selected || Array.isArray(selected)) return;
       const filePath = selected as string;
-      const content = await invoke<string>("read_text_file", { path: filePath });
-      const parsed = JSON.parse(content) as Partial<Theme>;
+      const parsed = await invoke<Partial<Theme>>("read_theme_file", { path: filePath });
       if (!parsed.colors) {
         setThemeError(t("settings.themeImportError"));
         return;
@@ -578,15 +577,9 @@ export function AppearanceTab() {
   return (
     <div className="space-y-5">
       <SettingSection contentClassName="space-y-5">
-        <SettingRow
-          label={t("settings.theme")}
-          desc={t("settings.themeDesc")}
-        >
+        <SettingRow label={t("settings.theme")} desc={t("settings.themeDesc")}>
           <div className="flex items-center gap-2">
-            <Select
-              value={currentThemeId}
-              onValueChange={(v) => updateAppearance({ theme: v })}
-            >
+            <Select value={currentThemeId} onValueChange={(v) => updateAppearance({ theme: v })}>
               <SelectTrigger className="w-[180px]">
                 <SelectValue />
               </SelectTrigger>
@@ -618,9 +611,7 @@ export function AppearanceTab() {
             )}
           </div>
         </SettingRow>
-        {themeError && (
-          <p className="text-xs text-[var(--df-danger)]">{themeError}</p>
-        )}
+        {themeError && <p className="text-xs text-[var(--df-danger)]">{themeError}</p>}
 
         <SettingSelect
           label={t("settings.terminalTheme")}

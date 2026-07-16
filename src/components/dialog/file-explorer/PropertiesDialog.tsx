@@ -21,6 +21,7 @@ export interface PropertiesDialogData {
   fullPath: string;
   name: string;
   is_dir: boolean;
+  containerId?: string;
 }
 
 interface PropertiesDialogProps {
@@ -105,6 +106,7 @@ export default function PropertiesDialog({ data, onClose, onSuccess }: Propertie
     invoke<FileProperties>("get_file_properties", {
       sessionId: data.sessionId,
       path: data.fullPath,
+      containerId: data.containerId,
     })
       .then((props) => {
         if (isMounted) {
@@ -154,6 +156,7 @@ export default function PropertiesDialog({ data, onClose, onSuccess }: Propertie
         sessionId: data.sessionId,
         path: data.fullPath,
         update,
+        containerId: data.containerId,
       });
       toast.success(t("fileExplorer.propertiesSaved"));
       await onSuccess?.();

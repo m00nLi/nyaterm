@@ -7,7 +7,10 @@
 #[cfg(target_os = "linux")]
 unsafe extern "C" {
     fn dlopen(filename: *const std::os::raw::c_char, flags: i32) -> *mut std::ffi::c_void;
-    fn dlsym(handle: *mut std::ffi::c_void, symbol: *const std::os::raw::c_char) -> *mut std::ffi::c_void;
+    fn dlsym(
+        handle: *mut std::ffi::c_void,
+        symbol: *const std::os::raw::c_char,
+    ) -> *mut std::ffi::c_void;
 }
 
 #[cfg(target_os = "linux")]
@@ -41,7 +44,9 @@ fn init_linux_workarounds() {
         }
     }
     // Force synchronized X11 access in GDK as an additional safeguard.
-    unsafe { std::env::set_var("GDK_SYNCHRONIZE", "1"); }
+    unsafe {
+        std::env::set_var("GDK_SYNCHRONIZE", "1");
+    }
 }
 
 #[cfg(not(target_os = "linux"))]

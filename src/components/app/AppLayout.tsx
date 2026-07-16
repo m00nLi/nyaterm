@@ -246,9 +246,7 @@ export default function AppLayout({
       data-wallpaper-enabled={backgroundEnabled ? "true" : "false"}
       data-window-transparency={windowTransparencyEnabled ? "true" : "false"}
       data-window-transparency-blur={
-        windowTransparencyEnabled && effectiveAppearance.window_transparency_blur
-          ? "true"
-          : "false"
+        windowTransparencyEnabled && effectiveAppearance.window_transparency_blur ? "true" : "false"
       }
       style={shellStyle}
     >

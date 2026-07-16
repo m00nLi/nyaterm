@@ -16,10 +16,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { LuClipboardPaste, LuFolderSync } from "react-icons/lu";
 import {
+  MdArrowBack,
   MdArrowDropDown,
   MdArrowDropUp,
   MdContentCopy,
   MdCreateNewFolder,
+  MdDownload,
   MdDriveFolderUpload,
   MdFolderOff,
   MdInfo,
@@ -38,6 +40,7 @@ import type { MoveDialogData } from "@/components/dialog/file-explorer/MoveDialo
 import type { NewItemDialogData } from "@/components/dialog/file-explorer/NewItemDialog";
 import type { NewSymlinkDialogData } from "@/components/dialog/file-explorer/NewSymlinkDialog";
 import type { PropertiesDialogData } from "@/components/dialog/file-explorer/PropertiesDialog";
+import RemotePathPickerDialog from "@/components/dialog/RemotePathPickerDialog";
 import ExternalFileDropOverlay from "@/components/ExternalFileDropOverlay";
 import PanelHeader from "@/components/layout/PanelHeader";
 import { Button } from "@/components/ui/button";
@@ -104,6 +107,9 @@ import {
 } from "./model";
 import { useExternalFileDrop } from "./useExternalFileDrop";
 
+// Sentinel value used by handleUploadFromHost to indicate "upload to current dir"
+const PARENT_DIR_MARKER = { __marker: true } as unknown as FileEntry;
+
 const MemoizedFileExplorer = memo(FileExplorer);
 
 export default MemoizedFileExplorer;
@@ -113,17 +119,25 @@ function FileExplorer({
   activeSessionId,
   activeSessionType,
   activeConnectionId,
+  containerId,
+  containerName,
+  onExitContainer,
 }: FileExplorerProps) {
   const { t } = useTranslation();
   const { appSettings, updateUi } = useApp();
   const { enqueueDownloads, enqueueUploads } = useTransfer();
-  const hasSshSession = !!activeSessionId && activeSessionType === "SSH";
+  const isContainerMode = !!containerId;
+  const hasSshSession = !!activeSessionId && (activeSessionType === "SSH" || isContainerMode);
   const [remoteFileBrowserEnabled, setRemoteFileBrowserEnabled] = useState<boolean | null>(null);
-  const canBrowseFiles = hasSshSession && remoteFileBrowserEnabled === true;
+  const canBrowseFiles = isContainerMode
+    ? hasSshSession
+    : hasSshSession && remoteFileBrowserEnabled === true;
   const hasUnsupportedSession =
-    !!activeSessionId && !!activeSessionType && activeSessionType !== "SSH";
-  const hasRemoteFileBrowserDisabled = hasSshSession && remoteFileBrowserEnabled === false;
-  const isResolvingRemoteFileBrowser = hasSshSession && remoteFileBrowserEnabled === null;
+    !isContainerMode && !!activeSessionId && !!activeSessionType && activeSessionType !== "SSH";
+  const hasRemoteFileBrowserDisabled =
+    !isContainerMode && hasSshSession && remoteFileBrowserEnabled === false;
+  const isResolvingRemoteFileBrowser =
+    !isContainerMode && hasSshSession && remoteFileBrowserEnabled === null;
 
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [currentPath, setCurrentPath] = useState("");
@@ -155,6 +169,9 @@ function FileExplorer({
     null,
   );
   const [unknownEditorEntry, setUnknownEditorEntry] = useState<FileEntry | null>(null);
+  const [copyToHostEntry, setCopyToHostEntry] = useState<FileEntry | null>(null);
+  const [copyFromHostEntry, setCopyFromHostEntry] = useState<FileEntry | null>(null);
+  const [copyToHostBatch, setCopyToHostBatch] = useState(false);
   const [cwdTrackingActive, setCwdTrackingActive] = useState(false);
   const [visitedHistory, setVisitedHistory] = useState<string[]>([]);
   const alwaysUploadFilesRef = useRef<Set<string>>(new Set());
@@ -180,6 +197,9 @@ function FileExplorer({
 
   const sessionCacheRef = useRef(fileExplorerSessionCacheStore);
   const prevSessionIdRef = useRef<string | null>(null);
+  const cacheKey = containerId
+    ? `${activeSessionId ?? ""}:${containerId}`
+    : (activeSessionId ?? "");
   const [isExternalDropActive, setIsExternalDropActive] = useState(false);
   const [listScrollTop, setListScrollTop] = useState(0);
   const [listViewportHeight, setListViewportHeight] = useState(0);
@@ -319,10 +339,10 @@ function FileExplorer({
         visitedHistoryRef.current,
       );
       if (snapshot) {
-        sessionCacheRef.current.set(activeSessionId, snapshot);
+        sessionCacheRef.current.set(cacheKey, snapshot);
       }
     };
-  }, [activeSessionId]);
+  }, [activeSessionId, cacheKey]);
 
   useEffect(() => {
     const handleMouseUp = () => {
@@ -365,6 +385,11 @@ function FileExplorer({
 
   // Resolve whether backend terminal-path tracking is available for this session.
   useEffect(() => {
+    if (isContainerMode) {
+      setCwdTrackingActive(false);
+      setRemoteFileBrowserEnabled(true);
+      return;
+    }
     if (!hasSshSession || !activeSessionId) {
       setCwdTrackingActive(false);
       setRemoteFileBrowserEnabled(null);
@@ -460,6 +485,7 @@ function FileExplorer({
         const entries = await invoke<FileEntry[]>("list_remote_dir", {
           sessionId: activeSessionId,
           path: normalizedPath,
+          containerId: containerId ?? undefined,
         });
 
         const pathChanged = normalizeDirectoryPath(currentPathRef.current) !== normalizedPath;
@@ -505,7 +531,7 @@ function FileExplorer({
           });
         });
 
-        const cached = sessionCacheRef.current.get(activeSessionId);
+        const cached = sessionCacheRef.current.get(cacheKey);
         const snapshot = buildSessionCacheSnapshot(
           entries,
           normalizedPath,
@@ -515,7 +541,7 @@ function FileExplorer({
           nextVisitedHistory,
         );
         if (snapshot) {
-          sessionCacheRef.current.set(activeSessionId, snapshot);
+          sessionCacheRef.current.set(cacheKey, snapshot);
         }
         return true;
       } catch (e) {
@@ -561,11 +587,12 @@ function FileExplorer({
               localPath: entry.path,
               remotePath: buildRemoteUploadPath(target.remoteDir, fileName),
               kind: entry.isDir ? ("directory" as const) : ("file" as const),
+              containerId: containerId ?? undefined,
             };
           }),
       );
     },
-    [enqueueUploads],
+    [enqueueUploads, containerId],
   );
 
   const resolveLocalDropPaths = useCallback(async (paths: string[]) => {
@@ -630,7 +657,7 @@ function FileExplorer({
     const cache = sessionCacheRef.current;
     const prevId = prevSessionIdRef.current;
 
-    if (prevId && prevId !== activeSessionId) {
+    if (prevId && prevId !== cacheKey) {
       const snapshot = buildSessionCacheSnapshot(
         filesRef.current,
         currentPathRef.current,
@@ -643,7 +670,7 @@ function FileExplorer({
         cache.set(prevId, snapshot);
       }
     }
-    prevSessionIdRef.current = activeSessionId;
+    prevSessionIdRef.current = cacheKey;
 
     if (!canBrowseFiles || !activeSessionId) {
       setFiles([]);
@@ -659,7 +686,7 @@ function FileExplorer({
       return;
     }
 
-    const cached = cache.get(activeSessionId);
+    const cached = cache.get(cacheKey);
     if (cached?.currentPath) {
       setFiles(cached.files);
       setCurrentPath(cached.currentPath);
@@ -705,7 +732,10 @@ function FileExplorer({
 
       try {
         const home = normalizeDirectoryPath(
-          await invoke<string>("get_home_dir", { sessionId: activeSessionId }),
+          await invoke<string>("get_home_dir", {
+            sessionId: activeSessionId,
+            containerId: containerId ?? undefined,
+          }),
         );
         if (cancelled) return;
         if (home) {
@@ -728,7 +758,7 @@ function FileExplorer({
     return () => {
       cancelled = true;
     };
-  }, [activeSessionId, canBrowseFiles, loadDirectory, resetExternalDropHover]);
+  }, [cacheKey, canBrowseFiles, loadDirectory, resetExternalDropHover]);
 
   useEffect(() => {
     if (isEditingPath) {
@@ -1051,6 +1081,7 @@ function FileExplorer({
       sessionId: activeSessionId,
       currentDirPath: currentPath,
       type: "file",
+      containerId: containerId ?? undefined,
     });
   };
 
@@ -1060,12 +1091,17 @@ function FileExplorer({
       sessionId: activeSessionId,
       currentDirPath: currentPath,
       type: "folder",
+      containerId: containerId ?? undefined,
     });
   };
 
   const handleNewSymlink = () => {
     if (!activeSessionId) return;
-    setNewSymlinkDialogData({ sessionId: activeSessionId, currentDirPath: currentPath });
+    setNewSymlinkDialogData({
+      sessionId: activeSessionId,
+      currentDirPath: currentPath,
+      containerId: containerId ?? undefined,
+    });
   };
 
   const handleCurrentDirProperties = () => {
@@ -1076,6 +1112,7 @@ function FileExplorer({
       fullPath: currentPath,
       name,
       is_dir: true,
+      containerId: containerId ?? undefined,
     });
   };
 
@@ -1332,7 +1369,7 @@ function FileExplorer({
   );
 
   useEffect(() => {
-    if (!autoSyncCwd || !activeSessionId) return;
+    if (!autoSyncCwd || !activeSessionId || isContainerMode) return;
     const unlisten = listen<string>(`cwd-changed-${activeSessionId}`, (event) => {
       const newCwd = normalizeDirectoryPath(event.payload);
       if (newCwd && newCwd !== normalizeDirectoryPath(currentPathRef.current)) {
@@ -1392,6 +1429,7 @@ function FileExplorer({
         sessionId: activeSessionId,
         oldPath: inlineRenameState.oldPath,
         newPath,
+        containerId: containerId ?? undefined,
       });
       await loadDirectory(currentPathRef.current, {
         history: "preserve",
@@ -1423,6 +1461,7 @@ function FileExplorer({
         sessionId: activeSessionId,
         path: filePath,
         maxBytes: appSettings.ai.max_ai_file_size_bytes,
+        containerId: containerId ?? undefined,
       });
       openAIAssistant({
         action: "custom_file_action",
@@ -1482,6 +1521,7 @@ function FileExplorer({
     setDeleteDialogData({
       sessionId: activeSessionId,
       items: buildDeleteItems(entries),
+      containerId: containerId ?? undefined,
     });
   };
 
@@ -1509,7 +1549,9 @@ function FileExplorer({
         localPath: string;
         remotePath: string;
         kind: "file" | "directory";
+        containerId?: string;
       }> = [];
+      const cid = containerId ?? undefined;
 
       if (askEach) {
         if (entries.length === 1) {
@@ -1525,6 +1567,7 @@ function FileExplorer({
               remotePath: getEntryFullPath(entry),
               localPath,
               kind: "directory",
+              containerId: cid,
             });
           } else {
             const localPath = await saveDialog({ defaultPath: safeName });
@@ -1535,6 +1578,7 @@ function FileExplorer({
               remotePath: getEntryFullPath(entry),
               localPath,
               kind: "file",
+              containerId: cid,
             });
           }
         } else {
@@ -1550,6 +1594,7 @@ function FileExplorer({
               remotePath: getEntryFullPath(entry),
               localPath,
               kind: entry.is_dir ? "directory" : "file",
+              containerId: cid,
             });
           }
         }
@@ -1568,6 +1613,7 @@ function FileExplorer({
           remotePath: getEntryFullPath(entry),
           localPath,
           kind: entry.is_dir ? "directory" : "file",
+          containerId: cid,
         });
       }
       enqueueDownloads(downloads);
@@ -1600,6 +1646,103 @@ function FileExplorer({
 
     await handleDownload(entry);
   };
+
+  const handleCopyToHost = useCallback((entry: FileEntry) => {
+    setCopyToHostEntry(entry);
+  }, []);
+
+  const handleCopyToHostConfirm = useCallback(
+    async (hostDir: string) => {
+      if (!activeSessionId || !containerId || !copyToHostEntry) return;
+      const containerPath = getEntryFullPath(copyToHostEntry);
+      try {
+        await invoke("copy_container_file_to_host", {
+          sessionId: activeSessionId,
+          containerId,
+          containerPath,
+          hostPath: hostDir,
+        });
+        toast.success(t("fileExplorer.copyToHostSuccess", { name: copyToHostEntry.name }));
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      }
+      setCopyToHostEntry(null);
+    },
+    [activeSessionId, containerId, copyToHostEntry, t],
+  );
+
+  const handleDownloadToHostSelected = useCallback(() => {
+    if (selectedRealFiles.length === 0) return;
+    setCopyToHostBatch(true);
+  }, [selectedRealFiles.length]);
+
+  const handleCopyToHostBatchConfirm = useCallback(
+    async (hostDir: string) => {
+      if (!activeSessionId || !containerId) return;
+      if (selectedRealFiles.length === 0) {
+        setCopyToHostBatch(false);
+        return;
+      }
+      let ok = 0;
+      let fail = 0;
+      for (const entry of selectedRealFiles) {
+        const containerPath = getEntryFullPath(entry);
+        try {
+          await invoke("copy_container_file_to_host", {
+            sessionId: activeSessionId,
+            containerId,
+            containerPath,
+            hostPath: hostDir,
+          });
+          ok++;
+        } catch {
+          fail++;
+        }
+      }
+      if (fail === 0) {
+        toast.success(t("fileExplorer.copyToHostSuccess", { name: `${ok} item(s)` }));
+      } else {
+        toast.error(t("fileExplorer.copyToHostPartial", { name: `${ok}/${ok + fail} item(s)` }));
+      }
+      setCopyToHostBatch(false);
+    },
+    [activeSessionId, containerId, selectedRealFiles, t],
+  );
+
+  const handleCopyFromHost = useCallback((entry: FileEntry) => {
+    setCopyFromHostEntry(entry);
+  }, []);
+
+  const handleUploadFromHost = useCallback(() => {
+    setCopyFromHostEntry(PARENT_DIR_MARKER);
+  }, []);
+
+  const handleCopyFromHostConfirm = useCallback(
+    async (hostFilePath: string) => {
+      if (!activeSessionId || !containerId) return;
+      const isMarker = copyFromHostEntry === PARENT_DIR_MARKER;
+      const containerPath = isMarker
+        ? currentPathRef.current
+        : copyFromHostEntry
+          ? getEntryFullPath(copyFromHostEntry)
+          : currentPathRef.current;
+      try {
+        await invoke("copy_host_file_to_container", {
+          sessionId: activeSessionId,
+          containerId,
+          hostPath: hostFilePath,
+          containerPath,
+        });
+        const fileName = hostFilePath.split("/").filter(Boolean).pop() || hostFilePath;
+        toast.success(t("fileExplorer.copyFromHostSuccess", { name: fileName }));
+        await loadDirectory(currentPathRef.current, { history: "preserve" });
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      }
+      setCopyFromHostEntry(null);
+    },
+    [activeSessionId, containerId, copyFromHostEntry, t, loadDirectory],
+  );
 
   const handleUploadFiles = async () => {
     const target = resolveUploadTarget();
@@ -1660,6 +1803,7 @@ function FileExplorer({
         sessionId: activeSessionId,
         remotePath: getEntryFullPath(entry),
         localPath,
+        containerId: containerId ?? undefined,
       });
     } catch (e) {
       logger.error({
@@ -1694,6 +1838,7 @@ function FileExplorer({
         name: entry.name,
         size: entry.size,
         mtime: entry.mtime,
+        containerId: containerId ?? undefined,
       });
     } catch (error) {
       toast.error(getErrorMessage(error) || t("fileExplorer.openInternalFailed"));
@@ -1822,7 +1967,26 @@ function FileExplorer({
       onMouseDownCapture={handlePanelMouseDownCapture}
       onMouseUpCapture={handlePanelMouseUpCapture}
     >
-      <PanelHeader title={t("panel.fileExplorer")} />
+      {isContainerMode ? (
+        <PanelHeader
+          title={containerName || t("dockerManager.containerFiles")}
+          actions={
+            onExitContainer ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-2"
+                onClick={onExitContainer}
+              >
+                <MdArrowBack className="h-4 w-4" />
+                <span className="text-xs">{t("common.back")}</span>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <PanelHeader title={t("panel.fileExplorer")} />
+      )}
 
       {canBrowseFiles && (
         <FileExplorerToolbar
@@ -1844,6 +2008,9 @@ function FileExplorer({
           onExpandSearch={() => setIsFileSearchExpanded(true)}
           onSearchQueryChange={setFileSearchQuery}
           onCollapseSearch={() => setIsFileSearchExpanded(false)}
+          isContainerMode={isContainerMode}
+          onUploadFromHost={isContainerMode ? handleUploadFromHost : undefined}
+          onDownloadToHost={isContainerMode ? handleDownloadToHostSelected : undefined}
         />
       )}
 
@@ -2035,6 +2202,8 @@ function FileExplorer({
                           onUpload={handleUploadFiles}
                           onUploadFolder={handleUploadFolder}
                           onDownload={handleDownloadFromContextMenu}
+                          onCopyToHost={isContainerMode ? handleCopyToHost : undefined}
+                          onCopyFromHost={isContainerMode ? handleCopyFromHost : undefined}
                           onRename={beginInlineRename}
                           onMove={(entry) => {
                             if (activeSessionId)
@@ -2042,6 +2211,7 @@ function FileExplorer({
                                 sessionId: activeSessionId,
                                 oldPath: getEntryFullPath(entry),
                                 name: entry.name,
+                                containerId: containerId ?? undefined,
                               });
                           }}
                           onDelete={handleDeleteFromContextMenu}
@@ -2055,6 +2225,7 @@ function FileExplorer({
                                 fullPath: getEntryFullPath(entry),
                                 name: entry.name,
                                 is_dir: entry.is_dir,
+                                containerId: containerId ?? undefined,
                               });
                             }
                           }}
@@ -2104,8 +2275,26 @@ function FileExplorer({
                   <MdDriveFolderUpload className="mr-2 h-4 w-4" />
                   {t("fileExplorer.uploadFolder")}
                 </ContextMenuItem>
+                {isContainerMode && (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onClick={handleUploadFromHost}>
+                      <MdUpload className="mr-2 h-4 w-4" />
+                      {t("fileExplorer.cmCopyFromHost")}
+                    </ContextMenuItem>
+                  </>
+                )}
               </ContextMenuSubContent>
             </ContextMenuSub>
+            {isContainerMode && selectedRealFiles.length > 0 && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={handleDownloadToHostSelected}>
+                  <MdDownload className="mr-2 h-4 w-4" />
+                  {t("fileExplorer.cmCopyToHost")}
+                </ContextMenuItem>
+              </>
+            )}
             <ContextMenuSeparator />
             <ContextMenuItem onClick={handleNewFile}>
               <MdNoteAdd className="mr-2 h-4 w-4" />
@@ -2255,6 +2444,36 @@ function FileExplorer({
         onOpenUnknownFileExternal={() => void handleOpenUnknownExternal()}
         onOpenUnknownFileInternal={() => void handleOpenUnknownInternal()}
       />
+      {copyToHostEntry && activeSessionId && (
+        <RemotePathPickerDialog
+          open={true}
+          onOpenChange={(v) => !v && setCopyToHostEntry(null)}
+          sessionId={activeSessionId}
+          mode="dir"
+          title={t("fileExplorer.copyToHostPrompt")}
+          onConfirm={(path) => void handleCopyToHostConfirm(path)}
+        />
+      )}
+      {copyFromHostEntry && activeSessionId && (
+        <RemotePathPickerDialog
+          open={true}
+          onOpenChange={(v) => !v && setCopyFromHostEntry(null)}
+          sessionId={activeSessionId}
+          mode="file"
+          title={t("fileExplorer.copyFromHostPrompt")}
+          onConfirm={(path) => void handleCopyFromHostConfirm(path)}
+        />
+      )}
+      {copyToHostBatch && activeSessionId && (
+        <RemotePathPickerDialog
+          open={true}
+          onOpenChange={(v) => !v && setCopyToHostBatch(false)}
+          sessionId={activeSessionId}
+          mode="dir"
+          title={t("fileExplorer.copyToHostPrompt")}
+          onConfirm={(path) => void handleCopyToHostBatchConfirm(path)}
+        />
+      )}
     </aside>
   );
 }

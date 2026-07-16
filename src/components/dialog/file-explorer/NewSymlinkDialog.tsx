@@ -18,6 +18,7 @@ import { invoke } from "@/lib/invoke";
 export interface NewSymlinkDialogData {
   sessionId: string;
   currentDirPath: string;
+  containerId?: string;
 }
 
 interface NewSymlinkDialogProps {
@@ -45,6 +46,7 @@ export default function NewSymlinkDialog({ data, onClose, onSuccess }: NewSymlin
         sessionId: data.sessionId,
         linkPath,
         targetPath: trimmedTarget,
+        containerId: data.containerId,
       });
       onSuccess();
       onClose();

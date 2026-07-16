@@ -15,7 +15,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{mpsc, oneshot, RwLock};
+use tokio::sync::{RwLock, mpsc, oneshot};
 use tokio::time::Duration;
 
 async fn create_authenticated_connection(
@@ -46,7 +46,11 @@ async fn connect_authenticated_chain(
     app: &AppHandle,
     config: &SshConfig,
     x11_tx: Option<mpsc::UnboundedSender<super::x11_forwarding::X11ChannelOpen>>,
-) -> AppResult<(SshRawHandle, Vec<SshRawHandle>, Arc<std::sync::Mutex<Option<String>>>)> {
+) -> AppResult<(
+    SshRawHandle,
+    Vec<SshRawHandle>,
+    Arc<std::sync::Mutex<Option<String>>>,
+)> {
     connect_authenticated_chain_boxed(app, config, x11_tx).await
 }
 
@@ -54,7 +58,18 @@ fn connect_authenticated_chain_boxed<'a>(
     app: &'a AppHandle,
     config: &'a SshConfig,
     x11_tx: Option<mpsc::UnboundedSender<super::x11_forwarding::X11ChannelOpen>>,
-) -> Pin<Box<dyn Future<Output = AppResult<(SshRawHandle, Vec<SshRawHandle>, Arc<std::sync::Mutex<Option<String>>>)>> + Send + 'a>> {
+) -> Pin<
+    Box<
+        dyn Future<
+                Output = AppResult<(
+                    SshRawHandle,
+                    Vec<SshRawHandle>,
+                    Arc<std::sync::Mutex<Option<String>>>,
+                )>,
+            > + Send
+            + 'a,
+    >,
+> {
     Box::pin(async move {
         if let Some(jump_config) = config.proxy_jump.as_deref() {
             tracing::info!(
@@ -162,7 +177,8 @@ fn set_owner_window_label(config: &mut SshConfig, owner_window_label: Option<Str
 /// live session config.  See [`create_ssh_handle_from_config`] for the safer alternative.
 pub async fn create_ssh_handle(app: &AppHandle, connection_id: &str) -> AppResult<SshHandle> {
     let ssh_config = load_saved_ssh_config(app, connection_id)?;
-    let (handle, _x11_rx, _server_version) = create_authenticated_connection(app, &ssh_config).await?;
+    let (handle, _x11_rx, _server_version) =
+        create_authenticated_connection(app, &ssh_config).await?;
 
     tracing::info!(
         host = %ssh_config.host,
@@ -413,7 +429,9 @@ async fn create_ssh_session_inner(
                 // reconnecting, so the user is not prompted again.
                 if let Ok(slot) = config.runtime_password.lock() {
                     if let Some(ref pw) = *slot {
-                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        config.auth = super::SshAuth::Password {
+                            password: Some(pw.clone()),
+                        };
                         tracing::info!(host = %config.host, "Pre-filled config.auth from runtime_password before reconnect (exec probe no output)");
                     }
                 }
@@ -436,7 +454,9 @@ async fn create_ssh_session_inner(
                 // reconnecting, so the user is not prompted again.
                 if let Ok(slot) = config.runtime_password.lock() {
                     if let Some(ref pw) = *slot {
-                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        config.auth = super::SshAuth::Password {
+                            password: Some(pw.clone()),
+                        };
                         tracing::info!(host = %config.host, "Pre-filled config.auth from runtime_password before reconnect (probe timeout)");
                     }
                 }
@@ -486,7 +506,9 @@ async fn create_ssh_session_inner(
                 // reconnecting, so the user is not prompted again.
                 if let Ok(slot) = config.runtime_password.lock() {
                     if let Some(ref pw) = *slot {
-                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        config.auth = super::SshAuth::Password {
+                            password: Some(pw.clone()),
+                        };
                         tracing::info!(host = %config.host, "Pre-filled config.auth from runtime_password before reconnect (shell channel failed)");
                     }
                 }
@@ -517,7 +539,9 @@ async fn create_ssh_session_inner(
                 // (same as the normal path above).
                 if let Ok(slot) = config.runtime_password.lock() {
                     if let Some(ref pw) = *slot {
-                        config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+                        config.auth = super::SshAuth::Password {
+                            password: Some(pw.clone()),
+                        };
                     }
                 }
 
@@ -533,8 +557,7 @@ async fn create_ssh_session_inner(
                 };
 
                 let cwd: SharedCwd = Arc::new(tokio::sync::Mutex::new(None));
-                let ssh_config_arc: Arc<dyn std::any::Any + Send + Sync> =
-                    Arc::new(config.clone());
+                let ssh_config_arc: Arc<dyn std::any::Any + Send + Sync> = Arc::new(config.clone());
                 let ssh_handle_arc: Arc<dyn std::any::Any + Send + Sync> = new_conn.clone();
                 let output_control_tx = cmd_tx.clone();
 
@@ -605,7 +628,9 @@ async fn create_ssh_session_inner(
     {
         let rp = config.runtime_password.lock().ok().and_then(|s| s.clone());
         if let Some(ref pw) = rp {
-            config.auth = super::SshAuth::Password { password: Some(pw.clone()) };
+            config.auth = super::SshAuth::Password {
+                password: Some(pw.clone()),
+            };
         }
     }
 

@@ -1,12 +1,4 @@
-import {
-  Loader2,
-  Play,
-  Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Loader2, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -197,9 +189,7 @@ export default function ZellijManager({ activeSessionId }: ZellijManagerProps) {
   if (!activeSessionId) {
     return (
       <div className="flex h-full flex-col">
-        <PanelHeader
-          title={t("zellijManager.title")}
-          />
+        <PanelHeader title={t("zellijManager.title")} />
         <div className="flex flex-1 items-center justify-center p-4 text-center text-sm text-muted-foreground">
           {t("zellijManager.noSession")}
         </div>
@@ -351,21 +341,12 @@ interface ZellijSessionRowProps {
   onDelete: () => void;
 }
 
-function ZellijSessionRow({
-  session,
-  pending,
-  onAttach,
-  onKill,
-  onDelete,
-}: ZellijSessionRowProps) {
+function ZellijSessionRow({ session, pending, onAttach, onKill, onDelete }: ZellijSessionRowProps) {
   const { t } = useTranslation();
 
   return (
     <div
-      className={cn(
-        "flex items-center gap-2 px-3 hover:bg-accent/50",
-        pending && "opacity-50",
-      )}
+      className={cn("flex items-center gap-2 px-3 hover:bg-accent/50", pending && "opacity-50")}
       style={{ height: ROW_HEIGHT }}
     >
       <div className="min-w-0 flex-1">
@@ -436,10 +417,7 @@ function ZellijSessionRow({
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={onAttach}
-                className="text-xs text-muted-foreground"
-              >
+              <DropdownMenuItem onClick={onAttach} className="text-xs text-muted-foreground">
                 {t("zellijManager.attachHint")}
               </DropdownMenuItem>
             </DropdownMenuContent>

@@ -1041,7 +1041,7 @@ const oneLight = {
 // (#cccccc), soft charcoal backgrounds (#1e1e1e), and ANSI green (#5fc26a)
 // chosen to work as both foreground and `ls --color` other-writable background.
 const windTermDark = {
-  id: "cyber-neon",
+  id: "windterm-dark",
   name: "WindTerm Dark",
   label: "WindTerm",
   swatch: "#1e1e1e",

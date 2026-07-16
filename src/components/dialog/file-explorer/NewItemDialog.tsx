@@ -21,6 +21,7 @@ export interface NewItemDialogData {
   currentDirPath: string;
   /** "file" or "folder" */
   type: "file" | "folder";
+  containerId?: string;
 }
 
 interface NewItemDialogProps {
@@ -74,7 +75,12 @@ export default function NewItemDialog({ data, onClose, onSuccess }: NewItemDialo
       setIsSubmitting(true);
       const remotePath =
         data.currentDirPath === "/" ? `/${trimmed}` : `${data.currentDirPath}/${trimmed}`;
-      await invoke(command, { sessionId: data.sessionId, path: remotePath, mode: octal });
+      await invoke(command, {
+        sessionId: data.sessionId,
+        path: remotePath,
+        mode: octal,
+        containerId: data.containerId,
+      });
       onSuccess({ name: trimmed, openAfterCreate, is_dir: !isFile });
       onClose();
     } catch (e) {

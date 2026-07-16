@@ -50,9 +50,7 @@ export function getWindowTransparencyOpacity(
 }
 
 export function windowTransparencyModeForOpacity(opacity: number): "none" | "transparent" {
-  return clampOpacity(opacity, DEFAULT_WINDOW_TRANSPARENCY_OPACITY) >= 1
-    ? "none"
-    : "transparent";
+  return clampOpacity(opacity, DEFAULT_WINDOW_TRANSPARENCY_OPACITY) >= 1 ? "none" : "transparent";
 }
 
 /** Native window transparency makes the window show through to the desktop.

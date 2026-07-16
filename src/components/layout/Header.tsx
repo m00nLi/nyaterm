@@ -717,8 +717,8 @@ export default function Header({
           <HeaderStatusDivider />
           <HeaderStatusPart icon={<MdMemory />} iconColor="#a78bfa">
             RAM{" "}
-            <span style={memoryColor ? { color: memoryColor } : undefined}>{memoryUsedText}</span>
-            /{memoryTotalText}
+            <span style={memoryColor ? { color: memoryColor } : undefined}>{memoryUsedText}</span>/
+            {memoryTotalText}
           </HeaderStatusPart>
           <HeaderStatusDivider />
           <HeaderStatusPart icon={<MdUpload />} iconColor="#f59e0b">

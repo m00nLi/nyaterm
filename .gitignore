@@ -37,3 +37,8 @@ temp/
 .claude
 .codex
 .trae
+
+# Release binaries (distribute via GitHub Releases, not git)
+release/nyaterm-linux
+release/nyaterm-linux-debug
+release/nyaterm-windows.exe

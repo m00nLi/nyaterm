@@ -341,7 +341,9 @@ impl SftpBackend {
                 match tokio::time::timeout(
                     std::time::Duration::from_secs(5),
                     handle.channel_open_session(),
-                ).await {
+                )
+                .await
+                {
                     Ok(result) => result,
                     Err(_) => {
                         drop(permit);
