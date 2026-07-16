@@ -46,18 +46,18 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { invoke } from "@/lib/invoke";
 import { parseUserHostInput } from "@/lib/hostParser";
+import { invoke } from "@/lib/invoke";
 import { cn } from "@/lib/utils";
 import type {
   AlgorithmOption,
   OtpEntry,
   ProxyConfig,
   SavedPassword,
+  SftpSettings,
   SshAlgorithmDefaults,
   SshAlgorithmPreferences,
   SshKey,
-  SftpSettings,
   SupportedSshAlgorithms,
 } from "@/types/global";
 

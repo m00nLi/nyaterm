@@ -284,7 +284,12 @@ pub async fn chmod_remote_file(
     mode: String,
     container_id: Option<String>,
 ) -> AppResult<()> {
-    sftp::chmod_remote_file(state.inner().clone(), &session_id, &path, &mode).await
+    if let Some(cid) = &container_id {
+        let fs = make_container_fs(&app, state.inner(), sudo_state.inner(), &session_id, cid).await?;
+        fs.chmod(&path, &mode).await
+    } else {
+        sftp::chmod_remote_file(state.inner().clone(), &session_id, &path, &mode).await
+    }
 }
 
 #[tauri::command]

@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   MdArrowUpward,
   MdCheck,
@@ -6,9 +8,8 @@ import {
   MdInsertDriveFile,
   MdRefresh,
 } from "react-icons/md";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -17,7 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getErrorMessage } from "@/lib/errors";
 import { invoke } from "@/lib/invoke";
@@ -43,7 +43,7 @@ function parentOf(path: string): string {
   if (path === "/" || !path) return "/";
   const parts = path.split("/").filter(Boolean);
   if (parts.length <= 1) return "/";
-  return "/" + parts.slice(0, -1).join("/");
+  return `/${parts.slice(0, -1).join("/")}`;
 }
 
 export default function RemotePathPickerDialog({
@@ -148,9 +148,7 @@ export default function RemotePathPickerDialog({
           <DialogTitle className="text-sm">
             {title || (mode === "dir" ? t("filePicker.selectDir") : t("filePicker.selectFile"))}
           </DialogTitle>
-          <DialogDescription className="sr-only">
-            {t("filePicker.description")}
-          </DialogDescription>
+          <DialogDescription className="sr-only">{t("filePicker.description")}</DialogDescription>
         </DialogHeader>
 
         {/* Toolbar */}
@@ -161,7 +159,13 @@ export default function RemotePathPickerDialog({
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={goHome}>
             <MdHome className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={refresh} disabled={loading}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={refresh}
+            disabled={loading}
+          >
             <MdRefresh className={cn("h-4 w-4", loading && "animate-spin")} />
           </Button>
         </div>

@@ -40,6 +40,7 @@ import type { MoveDialogData } from "@/components/dialog/file-explorer/MoveDialo
 import type { NewItemDialogData } from "@/components/dialog/file-explorer/NewItemDialog";
 import type { NewSymlinkDialogData } from "@/components/dialog/file-explorer/NewSymlinkDialog";
 import type { PropertiesDialogData } from "@/components/dialog/file-explorer/PropertiesDialog";
+import RemotePathPickerDialog from "@/components/dialog/RemotePathPickerDialog";
 import ExternalFileDropOverlay from "@/components/ExternalFileDropOverlay";
 import PanelHeader from "@/components/layout/PanelHeader";
 import { Button } from "@/components/ui/button";
@@ -65,7 +66,6 @@ import { sendSessionInput } from "@/lib/sessionInput";
 import { matchesKeyEvent } from "@/lib/shortcutRegistry";
 import { cn, formatSize } from "@/lib/utils";
 import { openAutoUpload, openRemoteFileEditor } from "@/lib/windowManager";
-import RemotePathPickerDialog from "@/components/dialog/RemotePathPickerDialog";
 import type {
   AICustomActionConfig,
   FileEntry,
@@ -197,7 +197,9 @@ function FileExplorer({
 
   const sessionCacheRef = useRef(fileExplorerSessionCacheStore);
   const prevSessionIdRef = useRef<string | null>(null);
-  const cacheKey = containerId ? `${activeSessionId ?? ""}:${containerId}` : (activeSessionId ?? "");
+  const cacheKey = containerId
+    ? `${activeSessionId ?? ""}:${containerId}`
+    : (activeSessionId ?? "");
   const [isExternalDropActive, setIsExternalDropActive] = useState(false);
   const [listScrollTop, setListScrollTop] = useState(0);
   const [listViewportHeight, setListViewportHeight] = useState(0);
@@ -730,7 +732,10 @@ function FileExplorer({
 
       try {
         const home = normalizeDirectoryPath(
-          await invoke<string>("get_home_dir", { sessionId: activeSessionId, containerId: containerId ?? undefined }),
+          await invoke<string>("get_home_dir", {
+            sessionId: activeSessionId,
+            containerId: containerId ?? undefined,
+          }),
         );
         if (cancelled) return;
         if (home) {
@@ -1092,7 +1097,11 @@ function FileExplorer({
 
   const handleNewSymlink = () => {
     if (!activeSessionId) return;
-    setNewSymlinkDialogData({ sessionId: activeSessionId, currentDirPath: currentPath, containerId: containerId ?? undefined });
+    setNewSymlinkDialogData({
+      sessionId: activeSessionId,
+      currentDirPath: currentPath,
+      containerId: containerId ?? undefined,
+    });
   };
 
   const handleCurrentDirProperties = () => {
@@ -1638,12 +1647,9 @@ function FileExplorer({
     await handleDownload(entry);
   };
 
-  const handleCopyToHost = useCallback(
-    (entry: FileEntry) => {
-      setCopyToHostEntry(entry);
-    },
-    [],
-  );
+  const handleCopyToHost = useCallback((entry: FileEntry) => {
+    setCopyToHostEntry(entry);
+  }, []);
 
   const handleCopyToHostConfirm = useCallback(
     async (hostDir: string) => {
@@ -1694,25 +1700,18 @@ function FileExplorer({
         }
       }
       if (fail === 0) {
-        toast.success(
-          t("fileExplorer.copyToHostSuccess", { name: `${ok} item(s)` }),
-        );
+        toast.success(t("fileExplorer.copyToHostSuccess", { name: `${ok} item(s)` }));
       } else {
-        toast.error(
-          t("fileExplorer.copyToHostSuccess", { name: `${ok}/${ok + fail} item(s)` }),
-        );
+        toast.error(t("fileExplorer.copyToHostPartial", { name: `${ok}/${ok + fail} item(s)` }));
       }
       setCopyToHostBatch(false);
     },
     [activeSessionId, containerId, selectedRealFiles, t],
   );
 
-  const handleCopyFromHost = useCallback(
-    (entry: FileEntry) => {
-      setCopyFromHostEntry(entry);
-    },
-    [],
-  );
+  const handleCopyFromHost = useCallback((entry: FileEntry) => {
+    setCopyFromHostEntry(entry);
+  }, []);
 
   const handleUploadFromHost = useCallback(() => {
     setCopyFromHostEntry(PARENT_DIR_MARKER);

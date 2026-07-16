@@ -13,6 +13,18 @@ pub struct RemoteCommandOutput {
     pub exit_status: Option<u32>,
 }
 
+/// Byte-safe variant of `RemoteCommandOutput` for binary file transfers.
+///
+/// The standard `RemoteCommandOutput` uses `String::from_utf8_lossy` which
+/// corrupts non-UTF-8 data (images, tarballs, executables). This variant
+/// preserves the raw bytes for download operations.
+#[derive(Debug, Clone)]
+pub struct RemoteCommandOutputBytes {
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+    pub exit_status: Option<u32>,
+}
+
 pub async fn exec_ssh_session_command(
     manager: &Arc<SessionManager>,
     session_id: &str,
@@ -49,6 +61,41 @@ pub async fn exec_ssh_session_command_with_stdin(
     .await
     .map_err(|_| AppError::Channel("SSH connection for remote exec timed out".to_string()))??;
     exec_ssh_command(&ssh_handle, command, Some(stdin), timeout).await
+}
+
+/// Byte-safe exec: returns raw `Vec<u8>` stdout instead of lossy `String`.
+/// Use this for downloading binary files from containers.
+pub async fn exec_ssh_session_command_bytes(
+    manager: &Arc<SessionManager>,
+    session_id: &str,
+    command: &[u8],
+    timeout: Duration,
+) -> AppResult<RemoteCommandOutputBytes> {
+    let ssh_handle = tokio::time::timeout(
+        timeout,
+        get_or_create_independent_handle(manager, session_id),
+    )
+    .await
+    .map_err(|_| AppError::Channel("SSH connection for remote exec timed out".to_string()))??;
+    exec_ssh_command_bytes(&ssh_handle, command, None, timeout).await
+}
+
+/// Byte-safe exec with stdin: returns raw `Vec<u8>` stdout.
+/// Use this for downloading binary files from containers that require sudo.
+pub async fn exec_ssh_session_command_with_stdin_bytes(
+    manager: &Arc<SessionManager>,
+    session_id: &str,
+    command: &[u8],
+    stdin: &[u8],
+    timeout: Duration,
+) -> AppResult<RemoteCommandOutputBytes> {
+    let ssh_handle = tokio::time::timeout(
+        timeout,
+        get_or_create_independent_handle(manager, session_id),
+    )
+    .await
+    .map_err(|_| AppError::Channel("SSH connection for remote exec timed out".to_string()))??;
+    exec_ssh_command_bytes(&ssh_handle, command, Some(stdin), timeout).await
 }
 
 /// Returns an independent SSH handle for the session, creating and caching
@@ -219,6 +266,83 @@ async fn exec_ssh_command(
         }
 
         Ok::<RemoteCommandOutput, AppError>(RemoteCommandOutput {
+            stdout,
+            stderr,
+            exit_status,
+        })
+    })
+    .await
+    .map_err(|_| AppError::Channel("Remote command timed out".to_string()))?
+}
+
+/// Byte-safe variant of `exec_ssh_command` — collects stdout as `Vec<u8>`.
+async fn exec_ssh_command_bytes(
+    ssh_handle: &Arc<SshConnectionHandles>,
+    command: &[u8],
+    stdin: Option<&[u8]>,
+    timeout: Duration,
+) -> AppResult<RemoteCommandOutputBytes> {
+    let handle_mtx = ssh_handle.target_handle();
+
+    tokio::time::timeout(timeout, async {
+        let mut channel = {
+            let handle = handle_mtx.lock().await;
+            handle
+                .channel_open_session()
+                .await
+                .map_err(|e| AppError::Channel(format!("Failed to open channel: {e}")))?
+        };
+
+        channel
+            .exec(true, command)
+            .await
+            .map_err(|e| AppError::Channel(format!("Failed to execute command: {e}")))?;
+
+        if let Some(stdin) = stdin {
+            channel
+                .data(stdin)
+                .await
+                .map_err(|e| AppError::Channel(format!("Failed to send command stdin: {e}")))?;
+            channel
+                .eof()
+                .await
+                .map_err(|e| AppError::Channel(format!("Failed to close command stdin: {e}")))?;
+        }
+
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr = String::new();
+        let mut exit_status = None;
+
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Data { ref data }) => {
+                    stdout.extend_from_slice(data);
+                }
+                Some(ChannelMsg::ExtendedData { ref data, .. }) => {
+                    stderr.push_str(&String::from_utf8_lossy(data));
+                }
+                Some(ChannelMsg::ExitStatus {
+                    exit_status: status,
+                }) => {
+                    exit_status = Some(status);
+                }
+                Some(ChannelMsg::Eof) => {
+                    if exit_status.is_none() {
+                        if let Some(ChannelMsg::ExitStatus {
+                            exit_status: status,
+                        }) = channel.wait().await
+                        {
+                            exit_status = Some(status);
+                        }
+                    }
+                    break;
+                }
+                None => break,
+                _ => {}
+            }
+        }
+
+        Ok::<RemoteCommandOutputBytes, AppError>(RemoteCommandOutputBytes {
             stdout,
             stderr,
             exit_status,

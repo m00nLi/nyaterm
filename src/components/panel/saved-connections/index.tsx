@@ -283,11 +283,7 @@ export default function SavedConnections({
       });
       return changed ? next : prev;
     });
-  }, [
-    appSettings.ui.saved_connections_last_opened_connection_id,
-    savedConnections,
-    savedGroups,
-  ]);
+  }, [appSettings.ui.saved_connections_last_opened_connection_id, savedConnections, savedGroups]);
 
   useEffect(() => {
     const previousKeyword = previousKeywordRef.current;

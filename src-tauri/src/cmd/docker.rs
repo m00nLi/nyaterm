@@ -1310,7 +1310,6 @@ fn normalize_compose_service_action(action: &str) -> AppResult<&'static str> {
 }
 
 use crate::core::sftp::docker_container::DockerContainerFs;
-use crate::core::sftp::traits::RemoteFs;
 
 /// Resolve the docker command mode (plain / sudo) for this session+container,
 /// then construct a `DockerContainerFs` backend.

@@ -437,6 +437,7 @@
     "actionRunning": "Docker 작업 실행 중...",
     "actionSuccess": "Docker 작업이 완료되었습니다.",
     "blockIo": "블록 I/O",
+    "browseFiles": "파일 탐색",
     "command": "명령",
     "commandSent": "터미널에 명령을 전송했습니다.",
     "compose": "Compose",
@@ -587,6 +588,13 @@
     "cmUpload": "여기에 업로드...",
     "connectToSession": "연결하여 파일을 탐색하세요",
     "copyDirPath": "디렉터리 경로 복사",
+    "cmCopyToHost": "호스트로 다운로드",
+    "copyToHostPrompt": "원격 호스트의 대상 디렉터리를 선택하세요",
+    "copyToHostSuccess": "{{name}}을(를) 호스트로 복사했습니다",
+    "copyToHostPartial": "{{name}}을(를) 호스트로 복사했습니다 (일부 실패)",
+    "cmCopyFromHost": "호스트에서 업로드",
+    "copyFromHostPrompt": "업로드할 원격 호스트의 파일을 선택하세요",
+    "copyFromHostSuccess": "{{name}}을(를) 호스트에서 복사했습니다",
     "cwdTrackingUnavailable": "경로 동기화를 사용할 수 없습니다",
     "delete": "삭제",
     "deleteConfirmHint": "Enter를 눌러 확인하거나 삭제를 클릭하세요.",
@@ -2121,5 +2129,11 @@
     "selectSaveDir": "ZMODEM 다운로드를 저장할 폴더 선택",
     "sftpProbeSkipped": "SFTP 채널이 사용 중이라 충돌 감지를 건너뛰고 ZMODEM으로 업로드합니다",
     "uploading": "보내는 중: {{fileName}} ({{percent}}%)"
+  },
+  "filePicker": {
+    "description": "원격 호스트의 경로를 탐색하고 선택하세요",
+    "selectDir": "디렉터리 선택",
+    "selectFile": "파일 선택",
+    "noFileSelected": "파일을 선택하세요"
   }
 }

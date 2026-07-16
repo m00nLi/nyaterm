@@ -602,6 +602,7 @@
     "cmCopyToHost": "Download to Host",
     "copyToHostPrompt": "Select destination directory on the remote host",
     "copyToHostSuccess": "Copied {{name}} to host",
+    "copyToHostPartial": "Copied {{name}} to host (some failed)",
     "cmCopyName": "Copy Name",
     "cmCopyPath": "Copy Path",
     "cmDelete": "Delete",

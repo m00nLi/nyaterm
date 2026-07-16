@@ -84,7 +84,11 @@ async function resolveRemoteUploadConflict(params: {
   allowApplyToTask?: boolean;
   containerId?: string;
 }): Promise<"include" | "skip" | "includeAndOverwriteRemaining"> {
-  const { exists, isDirectory } = await remotePathExists(params.sessionId, params.remotePath, params.containerId);
+  const { exists, isDirectory } = await remotePathExists(
+    params.sessionId,
+    params.remotePath,
+    params.containerId,
+  );
   if (!exists) {
     return "include";
   }

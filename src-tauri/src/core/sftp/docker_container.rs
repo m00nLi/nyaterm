@@ -7,12 +7,17 @@
 use super::traits::RemoteFs;
 use super::util::*;
 use crate::core::SessionManager;
-use crate::core::remote_exec::{exec_ssh_session_command, exec_ssh_session_command_with_stdin, sh_quote};
+use crate::core::remote_exec::{exec_ssh_session_command, exec_ssh_session_command_with_stdin, exec_ssh_session_command_bytes, exec_ssh_session_command_with_stdin_bytes, sh_quote};
 use crate::error::{AppError, AppResult};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Timeout for quick metadata commands (ls, stat, mkdir, etc.).
 const CONTAINER_FS_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Timeout for file transfer operations (download/upload via cat).
+/// Large files over slow links need a much larger window than metadata ops.
+const CONTAINER_FS_TRANSFER_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// File system backend that operates inside a Docker container via `docker exec`.
 ///
@@ -46,10 +51,13 @@ impl DockerContainerFs {
         }
     }
 
-    /// Build a `docker exec` command string for the container.
+    /// Build a `docker exec -i` command string for the container.
+    ///
+    /// `-i` keeps stdin attached so that file-write operations (`cat > file`)
+    /// receive their data. Without it, piped stdin is silently discarded.
     fn exec_cmd(&self, inner: &str) -> String {
         format!(
-            "{} exec {} sh -c {}",
+            "{} exec -i {} sh -c {}",
             self.docker_prefix,
             sh_quote(&self.container_id),
             sh_quote(inner),
@@ -82,6 +90,11 @@ impl DockerContainerFs {
 
     /// Run a `docker exec` command with stdin data (for file writes).
     async fn run_with_stdin(&self, inner: &str, stdin: &[u8]) -> AppResult<(String, String, Option<u32>)> {
+        self.run_with_stdin_timeout(inner, stdin, CONTAINER_FS_TIMEOUT).await
+    }
+
+    /// Run a `docker exec` command with stdin data using a custom timeout (for transfers).
+    async fn run_with_stdin_timeout(&self, inner: &str, stdin: &[u8], timeout: Duration) -> AppResult<(String, String, Option<u32>)> {
         let cmd = self.exec_cmd(inner);
         let mut full_stdin = Vec::new();
         if let Some(ref pw) = self.sudo_password {
@@ -93,9 +106,38 @@ impl DockerContainerFs {
             &self.session_id,
             cmd.as_bytes(),
             &full_stdin,
-            CONTAINER_FS_TIMEOUT,
+            timeout,
         )
         .await?;
+        Ok((result.stdout, result.stderr, result.exit_status))
+    }
+
+    /// Run a `docker exec` command and return raw bytes stdout (for binary downloads).
+    async fn run_bytes(&self, inner: &str) -> AppResult<(Vec<u8>, String, Option<u32>)> {
+        self.run_bytes_timeout(inner, CONTAINER_FS_TIMEOUT).await
+    }
+
+    /// Run a `docker exec` command and return raw bytes stdout with a custom timeout.
+    async fn run_bytes_timeout(&self, inner: &str, timeout: Duration) -> AppResult<(Vec<u8>, String, Option<u32>)> {
+        let cmd = self.exec_cmd(inner);
+        let result = if let Some(ref pw) = self.sudo_password {
+            exec_ssh_session_command_with_stdin_bytes(
+                &self.manager,
+                &self.session_id,
+                cmd.as_bytes(),
+                format!("{pw}\n").as_bytes(),
+                timeout,
+            )
+            .await?
+        } else {
+            exec_ssh_session_command_bytes(
+                &self.manager,
+                &self.session_id,
+                cmd.as_bytes(),
+                timeout,
+            )
+            .await?
+        };
         Ok((result.stdout, result.stderr, result.exit_status))
     }
 
@@ -183,6 +225,13 @@ impl DockerContainerFs {
                 result.stderr.trim(),
             )));
         }
+        Ok(())
+    }
+
+    /// Change file permissions inside the container.
+    pub async fn chmod(&self, path: &str, mode: &str) -> AppResult<()> {
+        self.run_ok(&format!("chmod {} {}", sh_quote(mode), sh_quote(path)))
+            .await?;
         Ok(())
     }
 }
@@ -278,7 +327,29 @@ impl RemoteFs for DockerContainerFs {
         Ok(())
     }
 
-    async fn update_attrs(&self, _path: &str, _update: &RemoteFileAttributeUpdate) -> AppResult<()> {
+    async fn update_attrs(&self, path: &str, update: &RemoteFileAttributeUpdate) -> AppResult<()> {
+        let mut commands: Vec<String> = Vec::new();
+        let r_flag = if update.recursive { "-R" } else { "" };
+
+        // chown
+        if let Some(ref owner) = update.owner {
+            let target = match update.group {
+                Some(ref group) => format!("{owner}:{group}"),
+                None => owner.clone(),
+            };
+            commands.push(format!("chown {r_flag} {} {}", sh_quote(&target), sh_quote(path)));
+        } else if let Some(ref group) = update.group {
+            commands.push(format!("chgrp {r_flag} {} {}", sh_quote(group), sh_quote(path)));
+        }
+
+        // chmod
+        if let Some(ref mode) = update.mode {
+            commands.push(format!("chmod {r_flag} {} {}", sh_quote(mode), sh_quote(path)));
+        }
+
+        for cmd in &commands {
+            self.run_ok(cmd).await?;
+        }
         Ok(())
     }
 
@@ -309,7 +380,7 @@ impl RemoteFs for DockerContainerFs {
         _force: bool,
     ) -> AppResult<WriteRemoteTextResult> {
         let inner = format!("cat > {}", sh_quote(path));
-        let (_stdout, stderr, exit) = self.run_with_stdin(&inner, content.as_bytes()).await?;
+        let (_stdout, stderr, exit) = self.run_with_stdin_timeout(&inner, content.as_bytes(), CONTAINER_FS_TRANSFER_TIMEOUT).await?;
         if exit != Some(0) {
             return Err(AppError::Channel(format!(
                 "Failed to write file '{}': {}",
@@ -347,7 +418,7 @@ impl RemoteFs for DockerContainerFs {
         let _ = app.emit("transfer-event", &controller.build_event("started", 0, None));
 
         let inner = format!("cat {}", sh_quote(remote_path));
-        let (stdout, stderr, exit) = self.run(&inner).await?;
+        let (stdout_bytes, stderr, exit) = self.run_bytes_timeout(&inner, CONTAINER_FS_TRANSFER_TIMEOUT).await?;
 
         let result = if exit != Some(0) {
             Err(AppError::Channel(format!(
@@ -356,14 +427,14 @@ impl RemoteFs for DockerContainerFs {
                 stderr.trim(),
             )))
         } else {
-            tokio::fs::write(local_path, &stdout)
+            tokio::fs::write(local_path, &stdout_bytes)
                 .await
                 .map_err(|e| AppError::Channel(format!("Failed to write local file: {e}")))
         };
 
         match &result {
             Ok(()) => {
-                let size = stdout.len() as u64;
+                let size = stdout_bytes.len() as u64;
                 controller.update_progress(size, size);
                 let _ = app.emit("transfer-event", &controller.build_event("completed", 0, None));
             }
@@ -407,7 +478,7 @@ impl RemoteFs for DockerContainerFs {
         let _ = app.emit("transfer-event", &controller.build_event("started", 0, None));
 
         let inner = format!("cat > {}", sh_quote(remote_path));
-        let (_stdout, stderr, exit) = self.run_with_stdin(&inner, &local_data).await?;
+        let (_stdout, stderr, exit) = self.run_with_stdin_timeout(&inner, &local_data, CONTAINER_FS_TRANSFER_TIMEOUT).await?;
 
         let result = if exit != Some(0) {
             Err(AppError::Channel(format!(
@@ -517,11 +588,53 @@ fn parse_ls_line(line: &str) -> Option<FileEntry> {
 
     let is_dir = perms.starts_with('d');
     let is_symlink = perms.starts_with('l');
-    let owner = parts[2].to_string();
-    let group = parts[3].to_string();
-    let size: u64 = parts[4].parse().unwrap_or(0);
 
-    let raw_name = parts[8..].join(" ");
+    // Handle SELinux: `drwxr-xr-x. root root unconfined_u:... root root ...`
+    // The permission string may end with `.` (SELinux) or `+` (ACL).
+    // After perms, the standard layout is: links owner group size date... name
+    // But SELinux adds a context field after group, shifting everything.
+    // Strategy: find the owner/group by looking for numeric size after them.
+    let mut idx = 1; // skip perms
+
+    // Skip link count (should be numeric)
+    if idx < parts.len() && parts[idx].parse::<u64>().is_ok() {
+        idx += 1;
+    }
+
+    let owner = parts.get(idx)?.to_string();
+    idx += 1;
+    let group = parts.get(idx)?.to_string();
+    idx += 1;
+
+    // Skip SELinux context field if present (not numeric, before the size)
+    // SELinux context looks like `unconfined_u:object_r:...` or `system_u:...`
+    if idx < parts.len() && parts[idx].contains(':') && parts[idx].parse::<u64>().is_err() {
+        idx += 1;
+    }
+
+    // Size should be numeric
+    let size: u64 = parts.get(idx)?.parse().unwrap_or(0);
+    idx += 1;
+
+    // Date fields: typically 3 fields (Month Day Time) or (Month Day Year)
+    // e.g. "Jan 15 10:30" or "Jan 15  2024"
+    // Try to parse mtime from the 3 date fields
+    let mtime = if idx + 2 < parts.len() {
+        let month = parts[idx];
+        let day = parts[idx + 1];
+        let time_or_year = parts[idx + 2];
+        parse_ls_date(month, day, time_or_year)
+    } else {
+        0
+    };
+    idx += 3; // skip 3 date fields
+
+    // Everything else is the file name
+    let raw_name = if idx < parts.len() {
+        parts[idx..].join(" ")
+    } else {
+        return None;
+    };
     if raw_name.is_empty() {
         return None;
     }
@@ -548,8 +661,46 @@ fn parse_ls_line(line: &str) -> Option<FileEntry> {
         permissions: perms.to_string(),
         owner,
         group,
-        mtime: 0,
+        mtime,
     })
+}
+
+/// Parse a date from `ls -l` output into a Unix timestamp.
+/// Fields: month (Jan), day (15), time (10:30) or year (2024).
+fn parse_ls_date(month: &str, day: &str, time_or_year: &str) -> u64 {
+    let month_num = match month {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return 0,
+    };
+    let day: u64 = day.parse().unwrap_or(1);
+
+    // If it looks like a time (HH:MM), assume current year
+    if time_or_year.contains(':') {
+        // We don't know the exact year/timezone, so return 0 to avoid
+        // showing a wrong date. The stat command provides accurate mtime.
+        0
+    } else {
+        // It's a year
+        let year: i64 = time_or_year.parse().unwrap_or(1970);
+        // Simple calculation (not timezone-aware, good enough for display)
+        // Days since epoch * 86400
+        let days = (365 * (year - 1970) + (year - 1969) / 4 - (year - 1901) / 100 + (year - 1601) / 400
+            + [0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][month_num as usize]
+            + day as i64
+            - 1) as u64;
+        days * 86400
+    }
 }
 
 fn parse_stat_output(output: &str, path: &str) -> AppResult<FileProperties> {

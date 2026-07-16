@@ -595,6 +595,7 @@
     "cmCopyToHost": "下载到主机",
     "copyToHostPrompt": "选择远程主机上的目标目录",
     "copyToHostSuccess": "已复制 {{name}} 到主机",
+    "copyToHostPartial": "已复制 {{name}} 到主机（部分失败）",
     "cmCopyName": "复制名称",
     "cmCopyPath": "复制路径",
     "cmDelete": "删除",

@@ -153,12 +153,10 @@ export function FileExplorerToolbar({
             {t("fileExplorer.uploadFolder")}
           </DropdownMenuItem>
           {isContainerMode && onUploadFromHost && (
-            <>
-              <DropdownMenuItem onClick={onUploadFromHost}>
-                <MdUpload className="mr-2 h-4 w-4" />
-                {t("fileExplorer.cmCopyFromHost")}
-              </DropdownMenuItem>
-            </>
+            <DropdownMenuItem onClick={onUploadFromHost}>
+              <MdUpload className="mr-2 h-4 w-4" />
+              {t("fileExplorer.cmCopyFromHost")}
+            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

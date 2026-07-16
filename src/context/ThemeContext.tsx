@@ -7,17 +7,17 @@ import {
   useMemo,
   useState,
 } from "react";
+import { invoke } from "@/lib/invoke";
 import {
   DEFAULT_THEME_ID,
+  getAllThemes,
+  getThemeById,
+  setCustomThemes,
   type Theme,
   type ThemeColors,
-  getThemeById,
-  getAllThemes,
-  setCustomThemes,
   themeList,
   themes,
 } from "@/lib/themes";
-import { invoke } from "@/lib/invoke";
 import { useApp } from "./AppContext";
 
 interface ThemeContextType {
@@ -170,7 +170,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       themeNames: getAllThemes(),
       reloadThemes,
     }),
-    [current, themeName, setTheme, resolvedTerminalTheme, terminalThemeName, setTerminalTheme, reloadThemes],
+    [
+      current,
+      themeName,
+      setTheme,
+      resolvedTerminalTheme,
+      terminalThemeName,
+      setTerminalTheme,
+      reloadThemes,
+    ],
   );
 
   return <ThemeContext.Provider value={contextValue}>{children}</ThemeContext.Provider>;

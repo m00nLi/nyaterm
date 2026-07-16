@@ -16,8 +16,8 @@ import DockerConfirmDialog, {
   type DockerPendingAction,
 } from "@/components/dialog/docker/DockerConfirmDialog";
 import DockerContainerDetailsDialog from "@/components/dialog/docker/DockerContainerDetailsDialog";
-import FileExplorer from "@/components/panel/file-explorer";
 import PanelHeader from "@/components/layout/PanelHeader";
+import FileExplorer from "@/components/panel/file-explorer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -444,12 +444,9 @@ export default function DockerManager({ activeSessionId }: DockerManagerProps) {
     containerName: string;
   } | null>(null);
 
-  const browseContainerFiles = useCallback(
-    (containerId: string, containerName: string) => {
-      setContainerFileBrowser({ containerId, containerName });
-    },
-    [],
-  );
+  const browseContainerFiles = useCallback((containerId: string, containerName: string) => {
+    setContainerFileBrowser({ containerId, containerName });
+  }, []);
 
   const exitContainerBrowse = useCallback(() => {
     setContainerFileBrowser(null);
